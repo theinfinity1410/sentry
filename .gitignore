@@ -1,0 +1,76 @@
+# Byte-compiled / caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyd
+*.pyo
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+.uv/
+
+# Local install / build leftovers
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+.installed.cfg
+pip-wheel-metadata/
+share/python-wheels/
+
+# Testing / coverage
+.pytest_cache/
+.coverage
+.coverage.*
+.cache
+htmlcov/
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+
+# Linters / type checkers
+.mypy_cache/
+.ruff_cache/
+.dmypy.json
+dmypy.json
+
+# Runtime artifacts (traces, bench outputs)
+*.duckdb
+*.duckdb.wal
+*.parquet
+.traces/
+traces/
+bench/cache/
+bench/results/*.parquet
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+*.log
+
+# Secrets / local env
+.env
+.env.*
+*.pem
+*.key
+
+# Personal notes / scratch (keep out of the tree)
+.planning/
+suggestions/
+*_Brief*.md
+*_Spec*.md
+*_Prompt*.md
+notes/
+scratch/
+.tmp/
+.playwright-mcp/
