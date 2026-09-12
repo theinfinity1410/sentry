@@ -42,3 +42,4 @@ def test_build_metrics_uses_distinct_registry_per_collector_call() -> None:
     other_bundle = build_metrics(registry=other_fresh)
     assert bundle is not other_bundle, "each CollectorRegistry call gets its own bundle"
     assert bundle.failures_total is not other_bundle.failures_total
+#

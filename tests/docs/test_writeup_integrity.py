@@ -406,3 +406,4 @@ class TestFiguresShipped:
                     f"has {len(pngs)} PNGs: {[p.name for p in pngs]}. Reframe "
                     "the section as a shipped item rather than a deferred one."
                 )
+#

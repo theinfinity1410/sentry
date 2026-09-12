@@ -255,3 +255,4 @@ def test_tool_result_payload_round_trips(tmp_path: Path) -> None:
     assert isinstance(seen[0], ToolResult)
     assert seen[0].result == {"ok": True}
     reader.close()
+#

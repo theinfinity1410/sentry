@@ -223,3 +223,4 @@ __all__ = ["ParityRow", "_aggregate_parity", "render_parity_section"]
 
 if __name__ == "__main__":  # pragma: no cover
     sys.exit(main())
+#

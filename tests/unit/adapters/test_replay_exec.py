@@ -261,3 +261,4 @@ class TestReportShape:
             "note",
         }
         assert isinstance(report, ExecutionReplayReport)
+#

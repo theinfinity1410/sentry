@@ -48,3 +48,4 @@ def test_gate_audit_trail_consistent() -> None:
     decisions = [a["decision"] for a in gate.audit]
     # Each run is exactly one allowed ToolCall.
     assert decisions.count("allow") == 2
+#

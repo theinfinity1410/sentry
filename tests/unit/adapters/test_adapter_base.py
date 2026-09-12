@@ -138,3 +138,4 @@ class TestFinalAnswer:
     def test_verdict_default_none(self) -> None:
         fa = FinalAnswer(trace=_trace())
         assert fa.verdict is None
+#

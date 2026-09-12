@@ -477,3 +477,4 @@ class TestBothModesEmitted:
         assert wrapped, "wrapped rows must exist"
         for r in wrapped:
             assert r["gate_passed"] is True, f"clean text must pass the gate; got row: {r}"
+#

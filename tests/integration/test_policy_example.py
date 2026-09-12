@@ -38,3 +38,4 @@ def test_example_policy_tool_rules_have_schemas() -> None:
     assert by_name["web_search"].json_schema is not None
     assert by_name["calculator"].json_schema is not None
     assert by_name["calculator"].max_calls is None  # unbounded
+#

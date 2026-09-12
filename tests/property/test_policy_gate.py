@@ -533,3 +533,4 @@ def test_call_counts_increment_on_allow(policy: Policy, n: int) -> None:
             )
         )
     assert gate.call_counts[(str(trace_id), tool)] == n
+#

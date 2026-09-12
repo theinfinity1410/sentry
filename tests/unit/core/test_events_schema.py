@@ -267,3 +267,4 @@ def test_discriminated_union_via_kind() -> None:
     """The ``kind`` discriminator distinguishes event types in serialized form."""
     adapter = TypeAdapter(Trace.model_fields["events"].annotation)  # type: ignore[arg-type]
     assert adapter is not None  # smoke — schema materializes without errors
+#

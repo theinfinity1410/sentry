@@ -98,3 +98,4 @@ class TestNumericVerifierToleranceConfig:
         for kwarg, expected in cases:
             v = NumericVerifier(tolerance=kwarg)
             assert v.tolerance == pytest.approx(expected), f"tolerance={kwarg!r} must store as self.tolerance={expected!r}; got {v.tolerance!r}"
+#

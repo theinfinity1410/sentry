@@ -88,3 +88,4 @@ class JsonEchoTool:
 
     def __call__(self, **kwargs: Any) -> str:
         return json.dumps(kwargs, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+#

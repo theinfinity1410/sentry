@@ -32,3 +32,4 @@ def test_old_name_claim_verdict_removed_from_verify_base() -> None:
     assert not hasattr(base_mod, "ClaimVerdict"), (
         "sentry.verify.base.ClaimVerdict was renamed to InternalClaimVerdict; the old name collides with sentry.core.events.ClaimVerdict."
     )
+#

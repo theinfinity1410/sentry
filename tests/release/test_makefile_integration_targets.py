@@ -79,3 +79,4 @@ class TestBenchFullTarget:
         body = m.group(1)
         for needle in ("sentry bench", "bench-seeded-errors", "sentry report"):
             assert needle in body, f"Makefile `bench-full` body is missing command containing {needle!r}."
+#

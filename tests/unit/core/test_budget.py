@@ -117,3 +117,4 @@ def test_iter_breaches_yields_in_order() -> None:
         DegradationLevel.MINIMAL,
         DegradationLevel.EMERGENCY,
     ]
+#

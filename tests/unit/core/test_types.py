@@ -50,3 +50,4 @@ def test_types_module_reexports_newtypes() -> None:
     assert hasattr(types, "TraceID")
     assert hasattr(types, "EventSeq")
     assert hasattr(types, "CallID")
+#

@@ -341,3 +341,4 @@ class Trace(_StrictModel):
     def with_event(self, event: ToolCall | ToolResult | ModelMessage | Verdict) -> Self:
         """Return a new Trace with ``event`` appended (records-as-values style)."""
         return self.model_copy(update={"events": [*self.events, event]})
+#

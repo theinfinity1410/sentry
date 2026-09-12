@@ -44,3 +44,4 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     # Kept explicit (markers = ["integration"]) for now; this hook is a placeholder
     # so future test gradations (e.g. network, GPU) can be tagged by path/name.
     _ = (config, items, sys.modules)
+#

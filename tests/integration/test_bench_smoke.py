@@ -152,3 +152,4 @@ def test_bench_smoke_full_pipeline_returns_zero(tmp_path: Path) -> None:
     # At minimum, the report must mention naked and wrapped somewhere —
     # otherwise the table is empty / wrong fixture.
     assert "naked" in report_text and "wrapped" in report_text, "REPORT.md must mention both naked and wrapped modes so the comparison is grounded."
+#

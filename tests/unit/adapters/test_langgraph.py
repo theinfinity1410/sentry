@@ -91,3 +91,4 @@ def test_langgraph_tool_error_surfaces() -> None:
     result = hooks.tool_results[0][1]
     assert result.is_error is True
     assert "kaboom" in (result.error or "")
+#

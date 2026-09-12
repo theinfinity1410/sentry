@@ -255,3 +255,4 @@ def test_drift_detail_is_serializable() -> None:
     encoded = dd.model_dump_json()
     decoded = DriftDetail.model_validate_json(encoded)
     assert decoded == dd
+#

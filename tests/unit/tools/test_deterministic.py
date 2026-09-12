@@ -35,3 +35,4 @@ def test_json_echo_is_stable() -> None:
     import json as _json
 
     assert _json.loads(out) == {"x": 1, "y": 2}
+#

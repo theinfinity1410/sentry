@@ -75,3 +75,4 @@ def detect_version(trace: Trace) -> int:
 
 
 __all__ = ["SCHEMA_VERSION", "SchemaVersionError", "detect_version"]
+#

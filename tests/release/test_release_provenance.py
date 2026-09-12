@@ -163,3 +163,4 @@ def test_release_branch_not_ahead_of_main_on_release_tag() -> None:
         f"Either re-tag at branch tip (`git tag -f {tag} {_branch_tip_ref()}`) "
         f"or commit on top of the tag."
     )
+#

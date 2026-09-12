@@ -227,4 +227,5 @@ __all__ = ["PolicyGate"]
 
 
 # Late import to avoid circular between gate.py and egress.py type re-exports.
-import re  # noqa: E402
+import re  # noqa: E401
+#

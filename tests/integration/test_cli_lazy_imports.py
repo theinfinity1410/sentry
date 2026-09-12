@@ -71,3 +71,4 @@ def test_main_dispatches_run_without_bench_install() -> None:
     def_main_line = next(idx for idx, line in enumerate(source.splitlines(), start=1) if line.startswith("def main("))
     bad = [idx for idx in bench_import_lines if idx < def_main_line]
     assert not bad, f"bench imports at module top (line {bad}) break bare-pip-install. Move bench imports inside the if-branch in main()."
+#

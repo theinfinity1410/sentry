@@ -143,3 +143,4 @@ def test_run_signature_matches_verification_chain() -> None:
     chain_params = list(inspect.signature(VerificationChain.run).parameters)
     # Drop ``self`` from both; the rest must match positionally.
     assert gate_params[1:] == chain_params[1:]
+#

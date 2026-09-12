@@ -9,3 +9,4 @@ Subcommands land as they are built:
 Typer is pulled in via the optional [bench] extra — Phase 1 CLI uses
 ``python -m sentry run`` so the core install does not depend on typer.
 """
+#

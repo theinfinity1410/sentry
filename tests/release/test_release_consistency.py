@@ -246,3 +246,4 @@ class TestBranchTipRef:
         monkeypatch.setenv("GITHUB_HEAD_REF", "feature-branch")  # type: ignore[attr-defined]
         monkeypatch.setenv("GITHUB_REF_NAME", "refs/pull/6/merge")  # type: ignore[attr-defined]
         assert _branch_tip_ref() == "origin/feature-branch"
+#

@@ -259,3 +259,4 @@ class TestCoverageScope:
         rest = text[start.end() :]
         nxt = re.search(r"^##\s+", rest, re.MULTILINE)
         return rest if nxt is None else rest[: nxt.start()]
+#

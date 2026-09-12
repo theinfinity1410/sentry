@@ -87,3 +87,4 @@ def test_render_parity_section_emits_header_table_and_agreement() -> None:
     assert "**Success agreement:** 100%" in md
     assert "**Event-count agreement:** 100%" in md
     assert "**Paired runs:** 1" in md
+#

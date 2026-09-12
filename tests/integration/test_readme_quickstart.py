@@ -176,3 +176,4 @@ def test_readme_quickstart_references_four_guarantees(readme_snippet: str) -> No
     for guarantee, anchors in expected_anchors.items():
         missing = [a for a in anchors if a not in readme_snippet]
         assert not missing, f"README quickstart must reference {anchors!r} (guarantee: {guarantee}); missing: {missing!r}"
+#

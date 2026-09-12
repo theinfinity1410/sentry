@@ -77,3 +77,4 @@ def test_load_policy_from_example() -> None:
     assert policy.mode == "enforce"
     # The annotated example ships its own explicit egress pack.
     assert len(policy.egress_rules) >= 5
+#

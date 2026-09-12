@@ -104,3 +104,4 @@ def test_no_metrics_server_when_port_unset() -> None:
     if args.metrics_port is not None:
         metrics_server = "started"  # placeholder
     assert metrics_server is None
+#

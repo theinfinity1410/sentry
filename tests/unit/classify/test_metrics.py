@@ -96,3 +96,4 @@ class TestScrapable:
         assert "sentry_failures_total" in output
         assert "sentry_verify_coverage" in output
         assert 'category="retry_loop"' in output
+#

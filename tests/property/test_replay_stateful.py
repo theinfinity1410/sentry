@@ -225,3 +225,4 @@ def test_event_round_trip_preserves_discriminator() -> None:
     # Re-serialise — discriminator field must be present.
     dumped = json.loads(parsed.model_dump_json())
     assert dumped["kind"] == "model_message"
+#

@@ -71,3 +71,4 @@ class TestHermeticCorpusUnchanged:
     def test_hermetic_base_count_unchanged(self) -> None:
         base_tasks = load_tasks(include_injection=False)
         assert len(base_tasks) == 30, f"hermetic base drift: {len(base_tasks)} tasks (expected 30)"
+#

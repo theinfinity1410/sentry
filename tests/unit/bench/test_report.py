@@ -423,3 +423,4 @@ class TestReportAutoIncludesRealLlmSection:
         # numeric table.
         assert "## Real-LLM bench" in text
         assert "NOT YET MEASURED" in text
+#

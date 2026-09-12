@@ -35,3 +35,4 @@ def test_5_replay_byte_identical(tmp_path: Path) -> None:
         assert report.exit_code == 0
         answers.append(report.final_answer)
     assert len(set(answers)) == 1
+#

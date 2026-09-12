@@ -113,3 +113,4 @@ def test_default_cli_invokes_real_builder(tmp_path: Path) -> None:
     rows = [json.loads(line) for line in out_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     assert rows, "fixture must contain at least one row"
     assert all(r.get("synthetic") is True for r in rows)
+#

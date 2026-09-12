@@ -42,3 +42,4 @@ def upgrade_in_place(trace: Trace) -> Trace:
 
 
 __all__ = ["Trace", "upgrade_in_place"]
+#

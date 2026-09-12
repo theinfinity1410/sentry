@@ -55,3 +55,4 @@ def test_upgrade_in_place_raises_on_older_version() -> None:
     object.__setattr__(trace, "schema_version", 0)
     with pytest.raises(SchemaVersionError, match="older than supported"):
         upgrade_in_place(trace)
+#

@@ -53,3 +53,4 @@ class TestRank:
     def test_policy_violation_beats_format_violation(self) -> None:
         winner = rank([FailureCategory.FORMAT_VIOLATION, FailureCategory.POLICY_VIOLATION])
         assert winner is FailureCategory.POLICY_VIOLATION
+#

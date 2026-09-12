@@ -192,3 +192,4 @@ class TestDeterministicTools:
         tool = JsonEchoTool()
         out = tool(b=2, a=1)
         assert json.loads(out) == {"a": 1, "b": 2}
+#

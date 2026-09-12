@@ -35,3 +35,4 @@ def test_replay_main_unknown_trace(tmp_path: Path, capsys: object) -> None:
     assert rc == 2
     payload = json.loads(captured.out)
     assert payload["found"] is False
+#

@@ -93,3 +93,4 @@ def test_cli_builds_fixture_when_missing(tmp_path: Path) -> None:
     assert (tmp_path / "fresh_fixture.jsonl").exists()
     assert out_md.exists()
     assert "Headline agreement" in out_md.read_text(encoding="utf-8")
+#

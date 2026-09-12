@@ -181,3 +181,4 @@ class TestObservability:
         adapter = RawLoopAdapter(tools={"json_echo": JsonEchoTool()}, task_text="x")
         adapter.run("task-delegate", hooks=hooks)
         assert seen == ["task-delegate"]
+#

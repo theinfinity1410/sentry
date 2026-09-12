@@ -570,3 +570,4 @@ class TestClaudeSdkEdgeCases:
         a = ClaudeSdkAdapter(client=fake, task_text="x")
         out = a.run("t-first-text", hooks=NoOpHooks())
         assert out.text == "FIRST"
+#

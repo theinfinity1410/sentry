@@ -261,3 +261,4 @@ def test_report_appends_seeded_section_when_parquet_present(tmp_path: Path, monk
     assert "Seeded-error experiment" in text
     assert "±0.0%" in text
     assert "±50.0%" in text
+#

@@ -194,3 +194,4 @@ def test_call_counts_visible(base_policy: Policy) -> None:
     counts = gate.call_counts
     assert sum(1 for k in counts if k[0] == str(trace_id)) == 1
     assert counts[(str(trace_id), "fetch")] == 2
+#

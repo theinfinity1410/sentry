@@ -261,3 +261,4 @@ class TestGlobalRegistrySanity:
             if not line.strip():
                 continue
             assert line.startswith("#") or " " in line, f"malformed line: {line!r}"
+#

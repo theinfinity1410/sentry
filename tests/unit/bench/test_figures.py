@@ -129,3 +129,4 @@ def test_cli_full_pipeline_smoke(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert (out_dir / "success_rate.png").exists()
     assert (out_dir / "latency_cdf.png").exists()
+#

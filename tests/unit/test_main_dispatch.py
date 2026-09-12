@@ -44,3 +44,4 @@ def test_unified_no_args(capsys: object) -> None:
     captured = capsys.readouterr()  # type: ignore[attr-defined]
     assert rc == 1
     assert "usage:" in captured.err
+#
