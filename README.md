@@ -39,6 +39,9 @@ Work from a clone. Put the repo root on `PYTHONPATH` (or install the tree editab
 
 Requires **Python 3.11+**.
 
+Install from a local checkout with pip install . (or pip install -e . for development). The distribution is named sentry-labs; Python imports use sentry, and the installed command is sentry-labs. The package has not necessarily been published to PyPI.
+
+
 ```bash
 python -m venv .venv
 
