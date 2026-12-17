@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sentry-labs"
-version = "0.2.0.dev0"
+version = "0.2.0"
 description = "SLO-aware reliability runtime for tool-calling LLM agents"
 readme = "README.md"
 requires-python = ">=3.11"
