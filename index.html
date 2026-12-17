@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#eceff5">
+<meta name="description" content="Sentry is an open-source Python runtime for policy enforcement, verification, and replay in tool-calling AI agents.">
+<title>Sentry · Agent reliability runtime</title>
+<link rel="icon" type="image/svg+xml" href="./mark.svg">
+<link rel="stylesheet" href="./style.css">
+<script src="./script.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="header wrap" id="top">
+<a class="brand" href="#top" aria-label="Sentry home"><img src="./mark.svg" alt="" width="34" height="34">sentry<span>.</span></a>
+<nav aria-label="Primary"><a href="#trace">Trace demo</a><a href="#runtime">Runtime</a><a class="nav-source" href="https://github.com/theinfinity1410/sentry">GitHub <span aria-hidden="true">↗</span></a></nav>
+</header>
+<main id="main" class="wrap">
+<section class="hero" aria-labelledby="hero-title">
+<div class="hero-copy">
+<p class="intro"><span></span> Open-source Python runtime</p>
+<h1 id="hero-title">Run agents.<br>Keep receipts.</h1>
+<p class="lede">Check tool calls before they run, verify the claims that come back, and replay a recorded run when something breaks.</p>
+<div class="actions"><a class="button dark" href="#trace">Explore a trace <span aria-hidden="true">↓</span></a><a class="source" href="https://github.com/theinfinity1410/sentry">Read the source <span aria-hidden="true">↗</span></a></div>
+</div>
+<figure class="console" id="trace">
+<figcaption class="console-top"><span class="console-title"><img src="./mark.svg" alt="" width="20" height="20"> Run inspector</span><span class="demo-tag">Example trace</span></figcaption>
+<div class="chart">
+<div class="chart-title"><span>Tool execution path</span><span data-trace="id">#01</span></div>
+<svg class="trace-path" viewBox="0 0 420 70" aria-hidden="true" preserveAspectRatio="none"><path class="base-line" d="M4 53h58l20-13h57l19-23h58l20 23h43l21-17h43l19 30h54"/><path class="highlight-line" d="M4 53h58l20-13h57l19-23h58l20 23h43l21-17h43l19 30h54"/><circle class="dot" cx="158" cy="17" r="4"/><circle class="dot last" cx="300" cy="23" r="4"/></svg>
+<div class="segmented" aria-label="Example traces"><button type="button" aria-pressed="true" data-example="allow">Allowed</button><button type="button" aria-pressed="false" data-example="deny">Denied</button><button type="button" aria-pressed="false" data-example="replay">Replay</button></div>
+</div>
+<div class="trace-result" aria-live="polite" aria-atomic="true">
+<ol class="events">
+<li><span class="step">01</span><span data-trace="left1">tool_call</span><span data-trace="right1">lookup_invoice</span></li>
+<li><span class="step">02</span><span data-trace="left2">policy</span><span data-trace="right2" class="event-state">ALLOW</span></li>
+<li><span class="step">03</span><span data-trace="left3">tool_result</span><span data-trace="right3">total: 240.00</span></li>
+</ol>
+<div class="terminal-note"><span data-trace="badge">✓</span><span data-trace="note">The invoice total matches the source.</span></div>
+</div>
+</figure>
+</section>
+<div class="rail"><p>Built for tool-calling agents</p><ul><li>Python 3.11+</li><li>DuckDB traces</li><li>MIT licensed</li></ul></div>
+<section class="runtime" id="runtime" aria-labelledby="runtime-title">
+<div class="runtime-heading"><p class="tag">What Sentry does</p><h2 id="runtime-title">Know what ran.<br>Know why.</h2></div>
+<dl class="capabilities">
+<div><dt><span class="feature-icon" aria-hidden="true">⌁</span> Gate the call</dt><dd>Apply allowlists, argument schemas, egress rules, and budgets before a tool can act.</dd></div>
+<div><dt><span class="feature-icon" aria-hidden="true">≟</span> Verify the answer</dt><dd>Recompute numeric claims against a source instead of trusting the model’s wording.</dd></div>
+<div><dt><span class="feature-icon" aria-hidden="true">↺</span> Replay the run</dt><dd>Inspect recorded calls and replay deterministic traces with stubbed tool results.</dd></div>
+</dl>
+</section>
+<section class="package" aria-labelledby="package-title">
+<div><p class="tag">Python distribution</p><h2 id="package-title">sentry-labs</h2><p>Packaging is in progress. The runtime source and checkout instructions are on GitHub.</p></div>
+<a class="button dark" href="https://github.com/theinfinity1410/sentry#setup">Source setup <span aria-hidden="true">↗</span></a>
+</section>
+</main>
+<footer class="footer wrap"><a class="brand" href="#top" aria-label="Sentry, back to top"><img src="./mark.svg" alt="" width="27" height="27">sentry<span>.</span></a><a href="https://github.com/theinfinity1410/sentry/blob/main/LICENSE">MIT License</a></footer>
+</body>
+</html>
