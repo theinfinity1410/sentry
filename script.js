@@ -15,3 +15,17 @@ for (const button of buttons) {
     for (const field of fields) field.textContent = examples[key][field.dataset.trace];
   });
 }
+
+function drawTrace() {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  for (const path of inspector.querySelectorAll(".signal")) {
+    const length = path.getTotalLength();
+    path.animate([
+      { strokeDasharray: String(length), strokeDashoffset: String(length) },
+      { strokeDasharray: String(length), strokeDashoffset: "0" }
+    ], { duration: 450, delay: path.classList.length > 1 ? 450 : 0, fill: "backwards" });
+  }
+}
+for (const control of document.querySelectorAll('[href="#trace"], [data-example]')) {
+  control.addEventListener("click", drawTrace);
+}
