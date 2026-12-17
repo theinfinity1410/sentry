@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sentry-labs"
+version = "0.2.0.dev0"
+description = "SLO-aware reliability runtime for tool-calling LLM agents"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {file = "LICENSE"}
+dependencies = [
+    "pydantic>=2",
+    "duckdb",
+    "pyarrow",
+    "PyYAML",
+    "jsonschema",
+    "prometheus-client",
+]
+
+[project.optional-dependencies]
+claude = ["claude-agent-sdk", "anthropic"]
+langgraph = ["langgraph"]
+bench = ["matplotlib", "numpy<2"]
+dev = ["pytest", "pytest-asyncio", "pytest-cov", "hypothesis", "build"]
+
+[project.scripts]
+sentry-labs = "sentry.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["sentry*"]
