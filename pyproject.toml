@@ -21,7 +21,7 @@ dependencies = [
 [project.optional-dependencies]
 claude = ["claude-agent-sdk", "anthropic"]
 langgraph = ["langgraph"]
-bench = ["matplotlib", "numpy<2"]
+bench = ["matplotlib", "numpy<2", "pyarrow<26"]
 dev = ["pytest", "pytest-asyncio", "pytest-cov", "hypothesis", "build"]
 
 [project.scripts]
