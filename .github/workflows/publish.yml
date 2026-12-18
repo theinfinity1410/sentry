@@ -2,8 +2,10 @@ name: CI and PyPI release
 
 on:
   pull_request:
+    paths-ignore: ["website/**"]
   push:
     branches: [main]
+    paths-ignore: ["website/**"]
   workflow_dispatch:
 
 permissions:

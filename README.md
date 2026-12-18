@@ -1,5 +1,7 @@
 # Sentry
 
+[Website](https://sentry-landing-kappa.vercel.app/) · [Website source](https://github.com/theinfinity1410/sentry/tree/main/website)
+
 SLO-aware reliability runtime for tool-calling LLM agents.
 
 Sentry sits around an agent loop and enforces contracts you can inspect later: policy checks before tools run, numeric claim verification on the answer, append-only traces for replay, budgets that degrade cleanly instead of crashing, and a failure classifier with a fixed taxonomy.

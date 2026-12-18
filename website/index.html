@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fafcfb">
+<meta name="description" content="Sentry is an open-source Python runtime for policy enforcement, verification, and replay in tool-calling AI agents.">
+<title>Sentry · Agent reliability runtime</title>
+<link rel="icon" type="image/svg+xml" href="./mark.svg">
+<link rel="stylesheet" href="./style.css">
+<script src="./script.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="header wrap" id="top">
+<a class="brand" href="#top" aria-label="Sentry home"><img src="./mark.svg" alt="" width="34" height="34">sentry<span>.</span></a>
+<nav aria-label="Primary"><a href="#trace">Trace demo</a><a href="#runtime">Runtime</a><a href="#setup">Setup</a><a class="nav-source" href="https://github.com/theinfinity1410/sentry">GitHub <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a></nav>
+</header>
+<main id="main" class="wrap">
+<section class="hero" aria-labelledby="hero-title">
+<div class="hero-copy">
+<p class="intro"><span></span> Open-source Python runtime</p>
+<h1 id="hero-title">Run agents.<br>Keep receipts.</h1>
+<p class="lede">Sentry checks tool calls before they run, verifies numeric claims, and records every step for replay.</p>
+<div class="actions">
+  <a class="button" href="#setup">Get started <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></svg></a>
+  <a class="demo" href="#trace"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM10 8.5v7l5-3.5Z"/></svg> Explore trace</a>
+</div>
+</div>
+<figure class="console" id="trace" data-mode="allow" tabindex="-1">
+<figcaption><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M1 12h6l3-8 4 16 3-8h6"/></svg> Run inspector <span>Example trace <b data-trace="id">#01</b></span></figcaption>
+<div class="segmented" role="group" aria-label="Example traces"><button type="button" aria-pressed="true" data-example="allow">Allowed</button><button type="button" aria-pressed="false" data-example="deny">Denied</button><button type="button" aria-pressed="false" data-example="replay">Replay</button></div>
+<div class="chart" aria-hidden="true">
+  <svg viewBox="0 0 460 108" preserveAspectRatio="none">
+    <path class="guide" d="M50 0v108M230 0v108M410 0v108"/>
+    <path class="track" d="M0 56H460"/>
+    <path class="signal" d="M0 56H92l12-14 16 29 20-56 23 78 15-37H230"/>
+    <path class="signal outcome" d="M230 56h46l12-18 18 36 17-49 17 58 11-27H460"/>
+    <path class="signal return" d="M230 56h180q28 0 28-23T410 10H60m12-8-12 8 12 8"/>
+    <circle cx="50" cy="56" r="6"/><circle cx="230" cy="56" r="6"/><circle class="end" cx="410" cy="56" r="6"/>
+  </svg>
+</div>
+<div class="trace-result" aria-live="polite" aria-atomic="true">
+<ol class="events">
+<li><span class="step">01</span><span data-trace="left1">tool_call</span><span data-trace="right1">lookup_invoice</span></li>
+<li><span class="step">02</span><span data-trace="left2">policy</span><span data-trace="right2" class="event-state">ALLOW</span></li>
+<li><span class="step">03</span><span data-trace="left3">tool_result</span><span data-trace="right3">total: 240.00</span></li>
+</ol>
+<div class="terminal-note"><span data-trace="badge">✓</span><span data-trace="note">The invoice total matches the source.</span></div>
+</div>
+</figure>
+</section>
+<div class="rail"><p>Built for tool-calling agents</p><ul><li><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 7-5 5 5 5m12-10 5 5-5 5M14 3l-4 18"/></svg> Python 3.11+</li><li><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6a9 3.5 0 1 0 18 0 9 3.5 0 1 0-18 0v12a9 3.5 0 0 0 18 0V6M3 12a9 3.5 0 0 0 18 0"/></svg> DuckDB traces</li><li><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v18m-5 0h10M3 7l9-2 9 2M5 7l-4 9h8ZM19 7l-4 9h8Z"/></svg> MIT licensed</li></ul></div>
+<section class="runtime" id="runtime" aria-labelledby="runtime-title">
+<div class="runtime-heading"><h2 id="runtime-title">Know what ran.<br>Know why.</h2></div>
+<dl class="capabilities">
+<div><dt><span class="feature-icon" aria-hidden="true"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6ZM8 12l3 3 5-6"/></svg></span> Gate the call</dt><dd>Apply allowlists, argument schemas, egress rules, and budgets before a tool can act.</dd></div>
+<div><dt><span class="feature-icon" aria-hidden="true"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12a9 9 0 1 1-6-8M8 11l4 4L22 4"/></svg></span> Verify the answer</dt><dd>Recompute numeric claims against a source instead of trusting the model’s wording.</dd></div>
+<div><dt><span class="feature-icon" aria-hidden="true"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6M12 7v6l4 2"/></svg></span> Replay the run</dt><dd>Inspect recorded calls and replay deterministic traces with stubbed tool results.</dd></div>
+</dl>
+</section>
+<section id="setup" class="package" aria-labelledby="package-title">
+<div><h2 id="package-title">Install sentry-labs</h2><p>From the cloned repository, run <code>pip install -e .</code> in a Python 3.11+ virtual environment.</p></div>
+<a class="button" href="https://github.com/theinfinity1410/sentry#setup">Setup guide <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+</section>
+</main>
+<footer class="footer wrap"><a class="brand" href="#top" aria-label="Sentry, back to top"><img src="./mark.svg" alt="" width="27" height="27">sentry<span>.</span></a><a href="https://github.com/theinfinity1410/sentry/blob/main/LICENSE">MIT License</a></footer>
+</body>
+</html>
