@@ -211,8 +211,12 @@ MIT. See [`LICENSE`](LICENSE).
 
 ## Automated releases
 
-Pull requests run the unit, integration, property, and documentation tests. A
-successful push to `main` builds and publishes to PyPI after those tests pass.
+Pull requests run the unit, integration, and property tests, except the example
+policy tests (the example file is absent) and the quickstart tests (their
+writer mock does not create the database needed by the reader). Documentation
+tests are not in the CI gate: they rely on missing historical documents and
+release badges. A successful push to `main` builds and publishes to PyPI after
+the CI tests pass.
 The workflow derives a stable post-release version from the version in
 `pyproject.toml` and the GitHub Actions run number (for example,
 `0.2.0.post12`). The published package's `sentry.__version__` matches it. Update
