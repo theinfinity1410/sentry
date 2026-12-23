@@ -34,7 +34,7 @@ def _ts() -> datetime:
 def _seed_writer(tmp_path: Path) -> tuple[TraceWriter, list[ModelMessage]]:
     """Open a writer under tmp_path; return (writer, fixture events)."""
     path = tmp_path / "traces.duckdb"
-    writer = TraceWriter(path)
+    writer = TraceWriter(path, trusted_deterministic_fixture=True)
     tid = uuid4()
     ev1 = ModelMessage(
         msg_id=uuid4(),
@@ -63,7 +63,7 @@ def _seed_writer(tmp_path: Path) -> tuple[TraceWriter, list[ModelMessage]]:
 
 def test_writer_creates_db_file(tmp_path: Path) -> None:
     path = tmp_path / "traces.duckdb"
-    writer = TraceWriter(path)
+    writer = TraceWriter(path, trusted_deterministic_fixture=True)
     assert path.exists()
     writer.close()
     assert path.exists()
@@ -104,7 +104,7 @@ def test_append_rejects_duplicates_via_pk(tmp_path: Path) -> None:
     import duckdb
 
     path = tmp_path / "traces.duckdb"
-    writer = TraceWriter(path)
+    writer = TraceWriter(path, trusted_deterministic_fixture=True)
     tid = uuid4()
     msg = ModelMessage(
         msg_id=uuid4(),
@@ -138,7 +138,7 @@ def test_export_parquet_writes_valid_parquet(tmp_path: Path) -> None:
     writer.close()
 
     out = tmp_path / "out.parquet"
-    writer = TraceWriter(tmp_path / "traces.duckdb")
+    writer = TraceWriter(tmp_path / "traces.duckdb", trusted_deterministic_fixture=True)
     writer.export_parquet(out)
     writer.close()
 
@@ -210,7 +210,7 @@ def test_rotation_renames_existing_file(tmp_path: Path) -> None:
 def test_tool_call_payload_round_trips(tmp_path: Path) -> None:
     """ToolCall (with the writer-computed args_hash) round-trips through the store."""
     path = tmp_path / "traces.duckdb"
-    writer = TraceWriter(path)
+    writer = TraceWriter(path, trusted_deterministic_fixture=True)
     tid = uuid4()
     call = ToolCall(
         call_id=uuid4(),
@@ -235,7 +235,7 @@ def test_tool_call_payload_round_trips(tmp_path: Path) -> None:
 
 def test_tool_result_payload_round_trips(tmp_path: Path) -> None:
     path = tmp_path / "traces.duckdb"
-    writer = TraceWriter(path)
+    writer = TraceWriter(path, trusted_deterministic_fixture=True)
     tid = uuid4()
     res = ToolResult(
         call_id=uuid4(),

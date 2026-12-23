@@ -145,13 +145,23 @@ def replay_execution(trace_id: UUID | str, db_path: Path) -> ExecutionReplayRepo
 
     with TraceReader(db_path) as reader:
         trace = reader.read_trace(tid)
+        fixture = reader.is_deterministic_fixture(tid)
+        calls = reader.list_calls(tid)
+        runs = reader.list_runs()
     if trace is None:
         return _not_replayable(tid, "trace not found")
+    if any(row["trace_id"] == str(tid) and row["status"] != "completed" for row in runs if row["status"] != "unknown") or any(row["allowed"] is False for row in calls):
+        return _not_replayable(tid, "denied or unfinished runs cannot be executed")
+    if not fixture:
+        return _not_replayable(tid, "execution replay requires an explicitly trusted deterministic fixture")
     if trace.model_id not in _DETERMINISTIC_MODEL_IDS:
         return _not_replayable(
             tid,
             f"execution replay requires a deterministic model; trace was recorded with model_id={trace.model_id!r}. Structural replay still applies.",
         )
+
+    if any((isinstance(ev, ToolCall) and ev.args == {"omitted": True}) or (isinstance(ev, ModelMessage) and ev.content == "[omitted]") or (isinstance(ev, ToolResult) and ev.result == "[omitted]") for ev in trace.events):
+        return _not_replayable(tid, "fixture payloads were omitted")
 
     task_text = next(
         (ev.content for ev in trace.events if isinstance(ev, ModelMessage) and ev.role == "user"),
