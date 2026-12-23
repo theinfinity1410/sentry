@@ -8,6 +8,9 @@ Sentry puts explicit permissions, budgets, approvals, and traces around agent to
 
 The distribution is **sentry-labs**, the Python import is **sentry**, and the command is **sentry-labs**. This project is independent of the Sentry application monitoring platform.
 
+Using a coding agent? Give it [SENTRY.md](https://github.com/theinfinity1410/sentry/blob/main/SENTRY.md)
+for instructions to install the package when needed and integrate it into your project.
+
 ## What it covers
 
 - **Tool governance:** default-deny tool grants, JSON Schema validation, path scopes, egress rules, call budgets, and recorded decisions through the runtime dispatcher.
