@@ -25,11 +25,15 @@ def main(argv: list[str] | None = None) -> int:
         argv = sys.argv[1:]
     if not argv:
         print(
-            "usage: sentry {run,replay,metrics,bench,bench-seeded-errors,bench-real,report} ...",
+            "usage: sentry {config,mcp,session,run,replay,metrics,bench,bench-seeded-errors,bench-real,report} ...",
             file=sys.stderr,
         )
         return 1
     cmd, *rest = argv
+    if cmd in {"config", "mcp", "session"}:
+        from sentry.cli import mcp
+
+        return mcp.main(argv)
     if cmd == "run":
         return run_mod.main(rest)
     if cmd == "replay":

@@ -1,4 +1,4 @@
-"""Smoke-test the built distribution with only its base dependencies."""
+"""Exercise the installed CLI before and after enabling the MCP extra."""
 import os
 from pathlib import Path
 import subprocess
@@ -24,6 +24,20 @@ def main() -> None:
         demo = root / "examples" / "phase1.py"
         if demo.exists() and (root / "sentry/runtime/dispatcher.py").exists():
             run(str(demo))
+        cli = python.with_name("sentry-labs.exe" if os.name == "nt" else "sentry-labs")
+        config = Path(tmp) / "gateway.yaml"
+        config.write_text("version: 1\nprofiles: {demo: {max_calls: 1}}\n", encoding="utf-8")
+        subprocess.run([cli, "config", "check", "--config", config], cwd=tmp, check=True)
+        missing = subprocess.run(
+            [cli, "mcp", "serve", "--config", config, "--profile", "demo", "--db", "missing.db"],
+            cwd=tmp, capture_output=True, text=True, input="", timeout=30,
+        )
+        assert missing.returncode == 2 and "sentry-labs[mcp]" in missing.stderr
+        assert not missing.stdout and not (Path(tmp) / "missing.db").exists()
+        run("-m", "pip", "install", f"{wheel}[mcp]")
+        run("-m", "pip", "check")
+        run(str(root / "examples" / "mcp" / "demo.py"))
+        run("-m", "sentry", "run", "--db", "python-only.duckdb")
 
 
 if __name__ == "__main__":
