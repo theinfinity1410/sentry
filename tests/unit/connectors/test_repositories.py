@@ -93,3 +93,17 @@ def test_missing_kind_prevents_all_factories():
     with pytest.raises(ValueError, match="unregistered"):
         registry.tools(config, SimpleNamespace(read_paths={}))
     assert not seen
+
+
+def test_windows_directory_junction_is_not_followed(tmp_path):
+    winapi = pytest.importorskip("_winapi")
+    root, outside = tmp_path / "repo", tmp_path / "outside"
+    root.mkdir()
+    outside.mkdir()
+    (outside / "private.txt").write_text("secret")
+    winapi.CreateJunction(str(outside), str(root / "junction"))
+    repo = LocalRepository(root)
+    with pytest.raises(PermissionError):
+        repo.read("junction/private.txt")
+    assert repo.list()["entries"] == []
+    assert repo.search("secret")["matches"] == []

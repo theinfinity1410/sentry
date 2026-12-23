@@ -130,4 +130,3 @@ class LocalRepository:
                 if query in line:
                     results.append({"path": name, "line": number, "snippet": line[:1024]})
         return {"matches": results, "truncated": state[1]}
-

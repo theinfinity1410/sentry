@@ -46,7 +46,10 @@ class Runtime:
             call = asyncio.create_task(dispatcher.invoke(tool_id, arguments))
             pending.add(call)
             try:
-                return await call
+                result = await call
+                if asyncio.current_task().cancelling():
+                    raise asyncio.CancelledError
+                return result
             finally:
                 pending.discard(call)
 
