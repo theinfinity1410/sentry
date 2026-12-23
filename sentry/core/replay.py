@@ -107,6 +107,7 @@ class ReplayReport(BaseModel):
     mode: Literal["strict", "tolerant"] = Field(description="Replay mode that was used.")
     match_count: int = Field(ge=0, description="ToolCalls whose hash matched.")
     drift_count: int = Field(ge=0, description="ToolCalls whose hash did NOT match.")
+    omitted_count: int = Field(default=0, ge=0, description="Calls whose arguments were omitted.")
     exit_code: int = Field(
         ge=0,
         le=1,
@@ -151,6 +152,10 @@ class ReplayEngine:
 
         with TraceReader(self.db_path) as reader:
             trace = reader.read_trace(trace_id)
+            if trace is None and any(row["trace_id"] == str(trace_id) for row in reader.list_runs()):
+                return ReplayReport(trace_id=trace_id, mode=normalized_mode, match_count=0,
+                                    drift_count=0, exit_code=0, final_answer="[omitted]",
+                                    omitted_count=len(reader.list_calls(trace_id)))
             if trace is None:
                 # Unknown trace = empty report with exit_code=1 (cannot replay
                 # what doesn't exist). Distinct from strict drift.
@@ -165,9 +170,13 @@ class ReplayEngine:
                 )
 
             match = 0
+            omitted = 0
             drifts: list[DriftDetail] = []
             for ev in trace.events:
                 if isinstance(ev, ToolCall):
+                    if ev.args == {"omitted": True}:
+                        omitted += 1
+                        continue
                     recomputed = canonical_args_hash(ev.args)
                     if recomputed == ev.args_hash:
                         match += 1
@@ -189,8 +198,9 @@ class ReplayEngine:
             mode=normalized_mode,
             match_count=match,
             drift_count=drift_count,
+            omitted_count=omitted,
             exit_code=1 if strict_failed else 0,
-            final_answer=trace.final_answer,
+            final_answer="[omitted]" if any(getattr(ev, "content", None) == "[omitted]" for ev in trace.events) else trace.final_answer,
             drift_details=drifts,
         )
         if strict_failed:

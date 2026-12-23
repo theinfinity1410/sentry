@@ -142,13 +142,12 @@ def test_pan_luhn_invalidation_skips_hit(base_policy: Policy) -> None:
 # ---- rewrite --------------------------------------------------------------
 
 
-def test_rewrite_severity_marks_payload(base_policy: Policy) -> None:
+def test_rewrite_severity_denies_without_replacement(base_policy: Policy) -> None:
     policy = base_policy.model_copy(update={"egress_rules": [rule.model_copy(update={"severity": "rewrite"}) for rule in base_policy.egress_rules]})
     gate = PolicyGate(policy)
     d = gate.on_tool_call(_make_call(tool="fetch", args={"data": "ssn=123-45-6789"}))
-    assert d.allow is True
-    assert d.rewrite_args is not None
-    assert "_redacted_by" in d.rewrite_args
+    assert d.allow is False
+    assert d.rewrite_args is None
 
 
 # ---- json schema ---------------------------------------------------------
@@ -195,3 +194,22 @@ def test_call_counts_visible(base_policy: Policy) -> None:
     assert sum(1 for k in counts if k[0] == str(trace_id)) == 1
     assert counts[(str(trace_id), "fetch")] == 2
 #
+
+
+@pytest.mark.parametrize("replacement, allowed", [
+    ({"data": "public"}, True),
+    ({"data": "forbidden"}, False),
+    ({"data": "123-45-6789"}, False),
+    ({"data": 2}, False),
+    ({"data": "private", "_redacted_by": "ssn"}, False),
+])
+def test_replacements_recheck_scope_schema_and_egress(base_policy, replacement, allowed):
+    rules = [rule.model_copy(update={"severity": "rewrite"}) for rule in base_policy.egress_rules]
+    schema = '{"type":"object","required":["data"],"properties":{"data":{"type":"string"}}}'
+    policy = Policy(allowed_tools=["fetch"], tool_rules=[ToolRule(name="fetch", json_schema=schema)],
+                    egress_rules=rules, max_calls_per_trace=1)
+    gate = PolicyGate(policy, scope=lambda tool, args: args["data"] != "forbidden",
+                      rewrite=lambda tool, args: replacement)
+    call = _make_call(args={"data": "ssn=123-45-6789"})
+    assert gate.on_tool_call(call).allow is allowed
+    assert sum(gate.call_counts.values()) == int(allowed)
