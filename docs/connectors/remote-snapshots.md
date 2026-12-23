@@ -1,12 +1,9 @@
-﻿# Experimental Git snapshots
+﻿# Experimental remote repositories and Git snapshots
 
-`GitSnapshot` reads a commit from a local Git object store. Create one instance per run: it resolves the revision once and returns that commit in every result. `subtree` makes paths relative to one package; `allowed_paths` and `exclude` use the repository path rules. Symlinks and submodules are omitted. `RemoteWorkspace` requires `enabled=True` and assumes the host has already provisioned and authorized a trusted workspace. It does not fetch, authenticate, or write.
+`GitSnapshot` reads a local Git object store. Create one instance per run: it resolves the revision once, restricts paths relative to `subtree`, and returns the commit in every result. Symlinks and submodules are omitted. Git tree enumeration is capped at 2 MiB and ten seconds and fails closed when exceeded. `RemoteWorkspace` requires `enabled=True` and assumes the host has already provisioned and authorized a trusted workspace; it does not fetch or authenticate.
 
-```python
-from sentry.connectors.remote.workspace import RemoteWorkspace
-repo = RemoteWorkspace('/trusted/workspace', enabled=True, revision='main',
-                       subtree='packages/app', allowed_paths=['src/**'])
-print(repo.search('TODO'))
-```
+`GitHubRepository` and `GitLabRepository` are independently opt-in using `enabled=True`, and provide read, list, and search against pinned commits. Construct `Credential(owner, repository, token_callback)` for exactly one repository; the callback is invoked for each request, so it can revoke access. Use repository-scoped read-only credentials. The included HTTPS transport supports github.com and gitlab.com only, refuses redirects, bounds response size and request time, and never performs writes. A host may supply its own trusted transport with the documented request interface. No connector is registered automatically. See [the example](../../examples/remote_repository.py).
 
-These adapters are experimental and fixture-tested only; no live verification has been performed. GitHub and GitLab provider connectors, credential revocation, bounded provider pagination and retries, and provider approval tests are not implemented. Do not use this workspace adapter as a substitute for remote authorization. Git tree enumeration currently loads the complete tree and is not suitable for untrusted large repositories. Disable by not constructing or registering the adapter. Roll back by reverting its commit.
+Provider operations are limited to ordinary text blobs, with path grants and exclusions enforced relative to the chosen subtree. Links and submodules are omitted. GitHub recursive tree responses may be truncated; GitLab enumeration is limited to ten 100-entry pages. List and search mark incomplete results as truncated; a direct read fails closed if its type cannot be established. Each response is capped at 2 MiB, file content at 64 KiB, and transient rate-limit/server responses at two attempts. GitHub large-file formats outside the Contents API base64 response are unsupported. Owner and repository names are single simple path components; nested GitLab groups and enterprise hosts are unsupported. A transport and credential callback are trusted host code, and OS/network access outside this connector is not governed.
+
+Both providers are experimental: fake-provider tests only, no live verification. Provider writes are unavailable and no provider-specific approval tests have passed. Disable either provider by not constructing or registering it; roll back by reverting the remote connector commits. Never include tokens in diagnostics or examples.

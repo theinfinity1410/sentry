@@ -1,6 +1,7 @@
-﻿"""Immutable, restricted Git tree snapshots. Git links are never followed."""
+"""Immutable, restricted Git tree snapshots. Git links are never followed."""
 from __future__ import annotations
 import subprocess
+import threading
 from pathlib import Path
 from sentry.connectors._common import MAX_BYTES, MAX_ENTRIES, MAX_MATCHES, Rules, normalize
 
@@ -21,7 +22,27 @@ class GitSnapshot:
 
     def _entries(self):
         if self._tree is None:
-            raw = self._git("ls-tree", "-r", "-z", "--full-tree", self.commit)
+            # Cap both enumeration time and bytes, including names outside grants.
+            args = ["git", "-C", str(self.root), "ls-tree", "-r", "-z", "--full-tree", self.commit]
+            if self.subtree != ".":
+                args += ["--", self.subtree]
+            proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            result = []
+            thread = threading.Thread(target=lambda: result.append(proc.stdout.read(2 * 1024 * 1024 + 1)), daemon=True)
+            thread.start()
+            thread.join(10)
+            if thread.is_alive():
+                proc.kill()
+                thread.join()
+                proc.wait()
+                raise TimeoutError("Git tree enumeration timed out")
+            raw = result[0]
+            if len(raw) > 2 * 1024 * 1024:
+                proc.kill()
+                proc.wait()
+                raise ValueError("Git tree exceeds enumeration limit")
+            if proc.wait(timeout=10):
+                raise ValueError("Git tree unavailable")
             entries = {}
             prefix = "" if self.subtree == "." else self.subtree + "/"
             for record in raw.split(b"\0"):
