@@ -74,3 +74,6 @@ notes/
 scratch/
 .tmp/
 .playwright-mcp/
+
+# Documentation stays local; historical versions remain in Git history.
+/docs/
