@@ -36,3 +36,38 @@ def test_expiry_and_retention_changes():
 def test_invalid_scope(owner, assistant):
     with pytest.raises(ValueError):
         MemoryStore().inspect(owner, assistant)
+from concurrent.futures import ThreadPoolExecutor
+
+
+def test_sqlite_reopen_retention_and_no_disabled_file(tmp_path):
+    path = tmp_path / "memory.sqlite"
+    now = [datetime(2025, 1, 1, tzinfo=timezone.utc)]
+    store = MemoryStore(path=path, clock=lambda: now[0])
+    assert store.save("alice", "helper", "ignored") is None
+    assert not path.exists()
+    store.enabled = True
+    store.set_retention("alice", "helper", timedelta(days=1))
+    entry = store.save("alice", "helper", "durable")
+    store.close()
+    store = MemoryStore(path=path, enabled=True, clock=lambda: now[0])
+    assert store.retrieve("alice", "helper", entry.id) == entry
+    assert store.get_retention("alice", "helper") == timedelta(days=1)
+    now[0] += timedelta(days=1)
+    store.set_retention("alice", "helper", None)
+    assert store.retrieve("alice", "helper", entry.id) is None
+    store.close()
+    assert MemoryStore(path=path, enabled=True, clock=lambda: now[0]).search("alice", "helper", "durable") == []
+
+
+def test_sqlite_concurrent_stores(tmp_path):
+    path = tmp_path / "memory.sqlite"
+    stores = [MemoryStore(path=path, enabled=True) for _ in range(4)]
+    def save(i):
+        return stores[i % len(stores)].save("alice", "helper", str(i))
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        entries = list(executor.map(save, range(40)))
+    assert len(stores[0].inspect("alice", "helper")) == 40
+    assert stores[1].delete("alice", "helper", entries[0].id)
+    assert stores[2].retrieve("alice", "helper", entries[0].id) is None
+    for store in stores:
+        store.close()
