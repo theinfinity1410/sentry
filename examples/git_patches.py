@@ -16,5 +16,5 @@ def update(root, approver, current_grants):
     token = store.request(request, approver)
     if token is None:
         return None
-    return patches.apply(preview, request, token, store, authorize=current_grants,
+    return patches.apply(preview, request, token, store, authorize=current_grants, actor="operator", profile="editor",
                          policy_revision="policy-1")
