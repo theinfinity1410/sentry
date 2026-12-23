@@ -47,7 +47,7 @@ def _make_trace_with_events(tmp_path: Path, events: list) -> Trace:
     from sentry.core.trace import TraceWriter
 
     path = tmp_path / "traces.duckdb"
-    with TraceWriter(path) as writer:
+    with TraceWriter(path, trusted_deterministic_fixture=True) as writer:
         for ev in events:
             writer.append(ev)
     # Build an in-memory Trace for callers that want it.
@@ -134,7 +134,7 @@ def test_unknown_trace_id_returns_exit_code_1(tmp_path: Path) -> None:
     from sentry.core.trace import TraceWriter
 
     path = tmp_path / "traces.duckdb"
-    with TraceWriter(path):
+    with TraceWriter(path, trusted_deterministic_fixture=True):
         pass  # create empty log
     report = replay(uuid4(), path, mode=ReplayMode.STRICT)
     assert report.exit_code == 1
@@ -213,7 +213,7 @@ def test_replay_preserves_original_final_answer(tmp_path: Path) -> None:
 
     path = tmp_path / "traces.duckdb"
     tid = uuid4()
-    with TraceWriter(path) as writer:
+    with TraceWriter(path, trusted_deterministic_fixture=True) as writer:
         call = ToolCall(
             call_id=uuid4(),
             tool="fetch",
@@ -237,7 +237,7 @@ def test_strict_mode_string_passthrough(tmp_path: Path) -> None:
     from sentry.core.trace import TraceWriter
 
     path = tmp_path / "empty.duckdb"
-    with TraceWriter(path) as _:
+    with TraceWriter(path, trusted_deterministic_fixture=True) as _:
         pass  # create empty log
     engine = ReplayEngine(path)
     report = engine.replay(uuid4(), mode="strict")
