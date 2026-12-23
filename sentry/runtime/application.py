@@ -27,7 +27,7 @@ class Runtime:
 
     async def run_team(self, profile: str, owner_id: str, tasks, *, session_id: str,
                        concurrency: int = 1, mode: str = "collect", deadline=None,
-                       max_depth: int = 8):
+                       max_depth: int = 8, max_tasks: int = 128):
         """Run trusted delegation tasks under one profile and root trace.
 
         Callers supply owner identity and task definitions from trusted application
@@ -40,7 +40,7 @@ class Runtime:
         context = RunContext(trace_id, trace_id, profile, session_id, str(uuid4()), self._revision)
         tools = self._repositories.tools(self._config, grants)
         team = Team(context, owner_id, Authority.from_profile(grants), tools, self._journal,
-                    deadline=deadline, max_depth=max_depth)
+                    deadline=deadline, max_depth=max_depth, max_tasks=max_tasks)
         started = False
         status = "failed"
         try:

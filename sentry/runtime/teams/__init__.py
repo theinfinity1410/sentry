@@ -79,6 +79,11 @@ class DelegationEnvelope:
 class Task:
     envelope: DelegationEnvelope
     run: Callable[[Callable[..., Awaitable], MappingProxyType], Awaitable[Any]]
+    result_type: type = object
+
+    def __post_init__(self):
+        if not isinstance(self.result_type, type) or not callable(self.run):
+            raise TypeError("expected a handler and a result type")
 
 
 @dataclass(frozen=True)
@@ -91,9 +96,12 @@ class Team:
     """A trusted root and its task graph. Call close after all work ends."""
     def __init__(self, context: RunContext, owner_id: str, authority: Authority, tools, journal,
                  *, deadline: datetime | None = None, max_depth: int = 8,
-                 _ancestors=(), _path=(), _anchor=None):
-        if not owner_id or max_depth < 1:
+                 max_tasks: int = 128, _ancestors=(), _path=(), _anchor=None, _remaining=None):
+        if (not isinstance(owner_id, str) or not owner_id.strip()
+                or type(max_depth) is not int or max_depth < 1
+                or type(max_tasks) is not int or max_tasks < 1):
             raise ValueError('invalid owner or depth')
+        self._remaining = [max_tasks] if _remaining is None else _remaining
         self.context, self.owner_id, self.authority = context, owner_id, authority
         self.tools, self.journal, self.deadline, self.max_depth = tuple(tools), journal, deadline, max_depth
         if deadline is not None and (deadline.tzinfo is None or deadline.utcoffset() is None):
@@ -114,8 +122,11 @@ class Team:
 
     async def run(self, tasks: tuple[Task, ...], *, concurrency: int = 1,
                   mode: Literal['fail_fast', 'collect'] = 'collect') -> dict[str, Outcome]:
-        if self._closed or self._running or concurrency < 1 or mode not in ('fail_fast', 'collect'):
+        if (self._closed or self._running or type(concurrency) is not int
+                or concurrency < 1 or mode not in ('fail_fast', 'collect')):
             raise ValueError('invalid team state or scheduling options')
+        if len(tasks) > self._remaining[0]:
+            raise ValueError("team task limit exceeded")
         by_id = {t.envelope.task_id: t for t in tasks}
         if len(by_id) != len(tasks):
             raise ValueError('duplicate task ID')
@@ -137,6 +148,9 @@ class Team:
             visited.add(name)
         for name in by_id:
             visit(name, 1)
+        # No await between checking and reserving. All descendants and retries
+        # share the root's task allowance, including tasks without tool calls.
+        self._remaining[0] -= len(tasks)
         results, active = {}, {}
         aborted = False
 
@@ -175,7 +189,8 @@ class Team:
                     raise TimeoutError('task deadline expired')
                 child = Team(context, self.owner_id, e.authority, self.tools, self.journal,
                              deadline=deadline, max_depth=self.max_depth, _ancestors=lineage,
-                             _path=(*self._path, e.task_id), _anchor=self._anchor)
+                             _path=(*self._path, e.task_id), _anchor=self._anchor,
+                             _remaining=self._remaining)
                 future = asyncio.create_task(child.run(tasks, concurrency=concurrency, mode=mode))
                 children.add(future)
                 try:
@@ -196,6 +211,8 @@ class Team:
                     return Outcome('failed')
                 inputs = MappingProxyType({d: copy.deepcopy(results[d].value) for d in e.dependencies})
                 value = await asyncio.wait_for(task.run(invoke, inputs), timeout=remaining)
+                if not isinstance(value, task.result_type):
+                    return Outcome('failed')
                 status = 'completed'
                 return Outcome(status, value)
             except asyncio.CancelledError:

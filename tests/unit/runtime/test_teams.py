@@ -80,6 +80,25 @@ def test_cycle_rejected():
     asyncio.run(run())
     team.close()
 
+
+@pytest.mark.asyncio
+async def test_invalid_handoff_skips_dependent_and_fanout_is_bounded():
+    team, journal = setup()
+
+    async def wrong_type(invoke, inputs):
+        return 123
+
+    try:
+        bad = Task(task("bad", wrong_type).envelope, wrong_type, result_type=str)
+        results = await team.run((bad, task("next", wrong_type, ("bad",))))
+        assert results["bad"].status == "failed"
+        assert results["next"].status == "skipped"
+        with pytest.raises(ValueError, match="task limit"):
+            await team.run(tuple(task(str(i), wrong_type) for i in range(127)))
+        assert len(journal.starts) == 1
+    finally:
+        team.close()
+
 @pytest.mark.asyncio
 async def test_nested_ancestors_budget_scopes_and_retry():
     team, journal = setup(3)
