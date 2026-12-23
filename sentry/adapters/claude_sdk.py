@@ -39,7 +39,7 @@ from collections.abc import Callable, Iterable
 from typing import Any, cast
 from uuid import uuid4
 
-from sentry.adapters.base import AgentAdapter, FinalAnswer, HookDecision, RuntimeHooks
+from sentry.adapters.base import AgentAdapter, FinalAnswer, HookDecision, RuntimeHooks, approved_arguments, safe_event
 from sentry.core.events import (
     ModelMessage,
     ToolCall,
@@ -104,6 +104,7 @@ class ClaudeSdkAdapter(AgentAdapter):
         client: Any,
         tools: dict[str, Callable[..., Any]] | None = None,
         trace_writer: TraceWriter | None = None,
+        trusted_deterministic_fixture: bool = False,
         task_text: str = "demo",
         model_id: str = DEFAULT_MODEL_ID,
         max_messages: int = 16,
@@ -111,6 +112,7 @@ class ClaudeSdkAdapter(AgentAdapter):
         super().__init__()
         self.client = client
         self.trace_writer = trace_writer
+        self.trusted_deterministic_fixture = trusted_deterministic_fixture
         self.task_text = task_text
         self.model_id = model_id
         self.max_messages = max_messages
@@ -124,8 +126,9 @@ class ClaudeSdkAdapter(AgentAdapter):
     def _write_event(self, event: ModelMessage | ToolCall | ToolResult | Verdict) -> None:
         """Append to in-memory list and persist if a writer is configured."""
         self.events.append(event)
-        if self.trace_writer is not None:
-            self.trace_writer.append(event)
+        writer = getattr(self, "_run_writer", self.trace_writer)
+        if writer is not None:
+            writer.append(event if self.trusted_deterministic_fixture else safe_event(event))
 
     @staticmethod
     def _iter_sdk_messages(client: Any, prompt: str, **kw: Any) -> Iterable[Any]:
@@ -211,6 +214,7 @@ class ClaudeSdkAdapter(AgentAdapter):
           5. Capture the next ``text`` message as the final answer.
           6. Emit final ``ModelMessage`` + invoke ``hooks.on_final_answer``.
         """
+        self._run_writer = trace_writer if trace_writer is not None else self.trace_writer
         ts_start = now_timestamp()
         trace_id = uuid4()
         seq = 0
@@ -267,7 +271,8 @@ class ClaudeSdkAdapter(AgentAdapter):
 
                 # ----- 3. pre-tool hook -----
                 decision: HookDecision = hooks.on_tool_call(call)
-                if not decision.allow:
+                effective_args = approved_arguments(hooks, call, decision)
+                if effective_args is None:
                     # Short-circuit: emit final answer with empty text,
                     # then return. Same contract as rawloop.
                     trace = Trace(
@@ -284,13 +289,13 @@ class ClaudeSdkAdapter(AgentAdapter):
 
                 # ----- 4. invoke tool -----
                 try:
-                    tool_output = self.tools[tool_name](**tool_args)
+                    tool_output = self.tools[tool_name](**effective_args)
                     is_error = False
                     error_msg: str | None = None
                 except Exception as exc:
                     tool_output = None
                     is_error = True
-                    error_msg = f"{type(exc).__name__}: {exc}"
+                    error_msg = "[omitted]"
 
                 result = ToolResult(
                     call_id=call.call_id,

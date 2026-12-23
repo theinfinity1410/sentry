@@ -58,6 +58,45 @@ class HookDecision:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
+def approved_arguments(hooks: Any, call: ToolCall, decision: HookDecision) -> dict[str, Any] | None:
+    """Freeze a decision and require explicit revalidation of replacements."""
+    from copy import deepcopy
+    from sentry.core.events import canonical_args_hash
+
+    if not decision.allow:
+        return None
+    args = deepcopy(decision.rewrite_args if decision.rewrite_args is not None else call.args)
+    if not isinstance(args, dict):
+        return None
+    expected = decision.extra.get("args_hash")
+    try:
+        if expected is not None and expected != canonical_args_hash(args):
+            return None
+        if decision.rewrite_args is not None:
+            if args == call.args or "_redacted_by" in args:
+                return None
+            validator = getattr(hooks, "validate_rewrite", None)
+            if validator is None or not validator(call, deepcopy(args)):
+                return None
+    except Exception:
+        return None
+    return args
+
+
+def safe_event(event: Any) -> Any:
+    """Remove untrusted payloads before crossing the persistence boundary."""
+    if isinstance(event, ToolCall):
+        return event.model_copy(update={"args": {"omitted": True}, "args_hash": ""})
+    if isinstance(event, ToolResult):
+        return event.model_copy(update={"result": "[omitted]", "error": "[omitted]" if event.error else None})
+    from sentry.core.events import ModelMessage
+    if isinstance(event, ModelMessage):
+        return event.model_copy(update={"content": "[omitted]"})
+    if isinstance(event, Verdict):
+        return event.model_copy(update={"per_claim": [], "corrected_answer": None, "detail": "[omitted]"})
+    raise TypeError("unsupported event")
+
+
 # ---------------------------------------------------------------------------
 # RuntimeHooks — Protocol
 # ---------------------------------------------------------------------------

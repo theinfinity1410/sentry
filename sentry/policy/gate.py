@@ -91,7 +91,7 @@ class PolicyGate:
             except Exception as exc:
                 return self._deny(
                     call,
-                    reason=f"policy: tool {call.tool!r} arg schema mismatch: {exc}",
+                    reason="policy: argument schema mismatch",
                 )
 
         # 3. + 4. call counts
@@ -102,7 +102,7 @@ class PolicyGate:
                 call,
                 reason=f"policy: tool {call.tool!r} exceeded max_calls={per_tool.max_calls}",
             )
-        if self._call_counts[key] > self.policy.max_calls_per_trace:
+        if sum(count for (trace, _), count in self._call_counts.items() if trace == str(call.trace_id)) > self.policy.max_calls_per_trace:
             return self._deny(
                 call,
                 reason=f"policy: trace exceeded max_calls_per_trace={self.policy.max_calls_per_trace}",
@@ -117,12 +117,7 @@ class PolicyGate:
                     reason=f"policy: egress detector {hit.name!r} hit in args",
                 )
             if hit.severity == "rewrite":
-                rewritten = {**call.args, **{"_redacted_by": hit.name}}
-                return self._allow(
-                    call,
-                    reason=f"policy: egress {hit.name!r} redacted (severity=rewrite)",
-                    rewrite_args=rewritten,
-                )
+                return self._deny(call, reason="policy: rewrite requires a safe replacement")
 
         # Pass: emit a stable allow with the recomputed args hash.
         return self._allow(call, reason="policy: allowed")
