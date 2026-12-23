@@ -21,6 +21,16 @@ def main() -> None:
         run("-m", "pip", "check")
         run("-m", "sentry", "run", "--db", "demo.duckdb")
         run("-c", "from sentry.runtime.contracts import RunContext, Repository, Result")
+        # Feature PRs land independently. Check every Phase 3 module present
+        # in this checkout against the isolated installation.
+        for module in (
+            "sentry.assistants.profiles", "sentry.assistants.conversations",
+            "sentry.assistants.memory", "sentry.runtime.teams",
+            "sentry.approvals", "sentry.cli.approval", "sentry.connectors.git",
+        ):
+            source = root.joinpath(*module.split("."))
+            if source.with_suffix(".py").is_file() or (source / "__init__.py").is_file():
+                run("-c", f"import {module}")
         demo = root / "examples" / "phase1.py"
         if demo.exists() and (root / "sentry/runtime/dispatcher.py").exists():
             run(str(demo))

@@ -28,4 +28,4 @@ jobs:
         if: hashFiles('sentry/connectors/registry.py') != ''
         run: |
           python -m pip install -e ".[dev,bench,mcp]"
-          python -m pytest tests/unit tests/integration tests/property -q -k "connector or repository or repositories or phase1 or mcp" --ignore=tests/integration/test_policy_example.py
+          python -m pytest tests/unit tests/integration tests/property -q -k "connector or repository or repositories or phase1 or mcp or phase3 or assistant or conversation or memory or delegation or team or approval or patch" --ignore=tests/integration/test_policy_example.py
