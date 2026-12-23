@@ -64,10 +64,45 @@ def test_prompt_noninteractive_and_interactive(approval, monkeypatch, capsys):
     assert not prompt_approval(approval)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("sys.stdout.isatty", lambda: True)
-    monkeypatch.setattr("builtins.input", lambda _: "yes")
+    monkeypatch.setattr("sentry.cli.approval._timed_input", lambda _: "yes")
     assert prompt_approval(approval)
     output = capsys.readouterr().out
     assert "patch" in output and "file" in output and "diff" in output and "Expires:" in output
-    monkeypatch.setattr("builtins.input", lambda _: "no")
+    monkeypatch.setattr("sentry.cli.approval._timed_input", lambda _: "no")
     assert not prompt_approval(approval)
 
+
+
+@pytest.mark.parametrize("field", ["actor", "profile", "tool", "target", "target_revision", "policy_revision"])
+def test_blank_fields_denied(approval, field):
+    assert ApprovalStore().request(replace(approval, **{field: "  "}), lambda _: True) is None
+
+
+def test_callback_timeout_never_issues_late_token(approval):
+    import threading
+    release = threading.Event()
+    store = ApprovalStore()
+    short = replace(approval, expires_at=time.time() + 0.1)
+    start = time.monotonic()
+    assert store.request(short, lambda _: release.wait(2)) is None
+    assert time.monotonic() - start < 1
+    release.set()
+    assert not store._tokens
+
+
+def test_prompt_escapes_controls(approval, monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setattr("sentry.cli.approval._timed_input", lambda _: None)
+    unsafe = replace(approval, target="file\x1b[2J\u202e", diff="a\n\x1b[31mb\u202e")
+    assert not prompt_approval(unsafe)
+    output = capsys.readouterr().out
+    assert "\x1b" not in output and "\u202e" not in output
+    assert r"\u001b" in output and r"\u202e" in output and "a\n" in output
+
+
+def test_prompt_timeout_denies(approval, monkeypatch):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setattr("sentry.cli.approval._timed_input", lambda _: None)
+    assert not prompt_approval(approval)

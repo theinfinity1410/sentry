@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import copy
 import json
+import queue
 import math
 import secrets
 import threading
@@ -47,6 +49,10 @@ def _binding(request: ApprovalRequest) -> str:
                   request.target_revision, request.policy_revision, request.diff):
         if not isinstance(value, str):
             raise ValueError("request fields must be strings")
+    if any(not value.strip() for value in (request.actor, request.profile, request.tool,
+                                           request.target, request.target_revision,
+                                           request.policy_revision)):
+        raise ValueError("identity, tool, target and revisions must not be blank")
     if not isinstance(request.arguments, dict):
         raise ValueError("arguments must be a dictionary")
     if (isinstance(request.expires_at, bool) or
@@ -73,7 +79,20 @@ class ApprovalStore:
             binding = _binding(request)
             if approver is None or time.time() >= request.expires_at:
                 return None
-            if approver(request) is not True:
+            reviewed = copy.deepcopy(request)
+            decisions: queue.Queue[bool] = queue.Queue(maxsize=1)
+
+            def decide() -> None:
+                try:
+                    decisions.put(approver(reviewed) is True and _binding(reviewed) == binding)
+                except Exception:
+                    decisions.put(False)
+
+            threading.Thread(target=decide, daemon=True).start()
+            try:
+                if not decisions.get(timeout=max(0, request.expires_at - time.time())):
+                    return None
+            except queue.Empty:
                 return None
             # The callback may have mutated the nested arguments or taken too long.
             if time.time() >= request.expires_at or _binding(request) != binding:
