@@ -12,7 +12,7 @@ class Calendar(PersonalIntegration):
         self._check("calendar.list")
         _period(start, end, timezone)
         _text(calendar)
-        return self.provider.list_events(self.authority.owner, self.authority.account,
+        return self._call(self.provider.list_events, self.authority.owner, self.authority.account,
                                          calendar, start, end, timezone)
 
     def draft_change(self, calendar: str, event: str, revision: str, *, title: str,

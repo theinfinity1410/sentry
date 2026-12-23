@@ -35,11 +35,19 @@ class PersonalIntegration:
         self.authority, self.provider = authority, provider
         self.approvals, self.authorize = approvals, authorize
 
+    @staticmethod
+    def _call(fn, *args):
+        try:
+            return fn(*args)
+        except Exception:
+            # Provider diagnostics may include credentials or message bodies.
+            raise RuntimeError("personal provider unavailable") from None
+
     def _check(self, operation: str, *, write: bool = False):
         a = self.authority
         if (write and not a.writes_enabled) or self.authorize(a, operation) is not True:
             raise PermissionError("operation denied")
-        if self.provider.authorized(a.owner, a.account, operation) is not True:
+        if self._call(self.provider.authorized, a.owner, a.account, operation) is not True:
             raise PermissionError("account unavailable or unauthorized")
 
     def _request(self, tool: str, arguments: dict, target: str, revision: str,
@@ -64,5 +72,5 @@ class PersonalIntegration:
         if not self.approvals.consume(token, reviewed):
             raise PermissionError("approval invalid or expired")
         self._check(operation, write=True)
-        return invoke(reviewed.arguments, reviewed.target_revision)
+        return self._call(invoke, reviewed.arguments, reviewed.target_revision)
 

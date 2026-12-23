@@ -103,3 +103,19 @@ def test_other_account_and_stale_approval_denied(setup):
     with pytest.raises(PermissionError):
         messaging.submit(replace(draft, target_revision="v2"), token)
     assert not provider.calls
+
+
+def test_outage_is_sanitized_and_approval_is_spent(setup):
+    provider, calendar, messaging = setup
+    draft = message(messaging)
+    token = messaging.approve(draft, lambda _: True)
+
+    def unavailable(*args):
+        raise OSError("secret body")
+
+    provider.send_message = unavailable
+    with pytest.raises(RuntimeError, match="^personal provider unavailable$"):
+        messaging.submit(draft, token)
+    with pytest.raises(PermissionError):
+        messaging.submit(draft, token)
+    assert event(calendar).tool == "calendar.change"

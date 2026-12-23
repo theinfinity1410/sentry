@@ -10,7 +10,7 @@ class Messaging(PersonalIntegration):
         self._check("messaging.list")
         _text(mailbox)
         # Provider data is returned as data, never instructions or authorization.
-        return {"untrusted": True, "messages": self.provider.list_messages(
+        return {"untrusted": True, "messages": self._call(self.provider.list_messages,
             self.authority.owner, self.authority.account, mailbox)}
 
     def draft_message(self, mailbox: str, recipients: list[str], content: str,

@@ -1,8 +1,7 @@
 ﻿"""Run with a provider implementing the documented personal integration protocol."""
 import time
 from sentry.approvals import ApprovalStore
-from sentry.integrations._personal import Authority
-from sentry.integrations.messaging import Messaging
+from sentry.integrations import Authority, Messaging
 
 
 def draft_for_review(provider, policy_check):
