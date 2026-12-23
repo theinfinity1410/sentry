@@ -31,9 +31,15 @@ from sentry.core.trace import TraceWriter
 from sentry.tools.deterministic import JsonEchoTool
 
 
+def _fixture_writer(db: Path) -> TraceWriter:
+    writer = TraceWriter(db)
+    writer.trusted_deterministic_fixture = True
+    return writer
+
+
 def _record_real_run(db: Path, *, task_text: str = "replay-me") -> uuid.UUID:
     """Run the real tool loop once and persist the trace."""
-    writer = TraceWriter(db, trusted_deterministic_fixture=True)
+    writer = _fixture_writer(db)
     try:
         adapter = RawLoopAdapter(
             tools={"json_echo": JsonEchoTool()},
@@ -72,7 +78,7 @@ class TestByteIdenticalReplay:
 
     def test_no_tool_trace_replays_byte_identical(self, tmp_path: Path) -> None:
         db = tmp_path / "traces.duckdb"
-        writer = TraceWriter(db, trusted_deterministic_fixture=True)
+        writer = _fixture_writer(db)
         try:
             adapter = RawLoopAdapter(trace_writer=writer, task_text="no-tools")
             out = adapter.run("task-no-tools", hooks=NoOpHooks())
@@ -135,7 +141,7 @@ class TestDivergence:
             response_id="req_x.final",
             ts=ts,
         )
-        writer = TraceWriter(db, trusted_deterministic_fixture=True)
+        writer = _fixture_writer(db)
         try:
             for ev in (user, call, result, final):
                 writer.append(ev)
@@ -184,7 +190,7 @@ class TestNotReplayable:
             response_id="req_live.final",
             ts=ts,
         )
-        writer = TraceWriter(db, trusted_deterministic_fixture=True)
+        writer = _fixture_writer(db)
         try:
             writer.append(user)
             writer.append(final)

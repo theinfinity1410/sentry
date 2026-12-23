@@ -64,7 +64,7 @@ class ReplayStateMachine(RuleBasedStateMachine):
         super().__init__()
         self._tmp = tempfile.mkdtemp(prefix="replay-prop-")
         self._db = Path(self._tmp) / "traces.duckdb"
-        self._writer = TraceWriter(self._db)
+        self._writer = TraceWriter(self._db, trusted_deterministic_fixture=True)
         self._trace_id = self._next_trace_id()
         self._events: list[ToolCall | ToolResult | ModelMessage | Verdict] = []
         self._seq = 0
@@ -139,7 +139,7 @@ class ReplayStateMachine(RuleBasedStateMachine):
             assert report.match_count == sum(1 for e in self._events if isinstance(e, ToolCall))
         finally:
             # Reattach the writer for the next rule append.
-            self._writer = TraceWriter(self._db)
+            self._writer = TraceWriter(self._db, trusted_deterministic_fixture=True)
 
 
 # Hypothesis = rule-based stateful. Run 30 steps per example for speed.
@@ -154,7 +154,7 @@ def test_replay_byte_identity_across_5_replays(tmp_db: Path) -> None:
     scenario from PLAN.md: ``sentry run demo`` then 5x ``sentry replay``.
     """
     trace_id = "11111111-2222-3333-4444-555555555555"
-    writer = TraceWriter(tmp_db)
+    writer = TraceWriter(tmp_db, trusted_deterministic_fixture=True)
     try:
         for ev in _demo_events(trace_id):
             writer.append(ev)
