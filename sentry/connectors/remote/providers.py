@@ -21,6 +21,7 @@ _SHA = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 @dataclass(frozen=True)
 class Credential:
     """Credential callback is called on every request, allowing revocation."""
+    provider: str
     owner: str
     repository: str
     token: object
@@ -34,7 +35,7 @@ class ProviderRepository:
             raise PermissionError("provider disabled")
         if not all(isinstance(s, str) and _ID.fullmatch(s) and s not in (".", "..") for s in (owner, repository)):
             raise ValueError("invalid repository identity")
-        if not isinstance(credential, Credential) or (credential.owner, credential.repository) != (owner, repository) or not callable(credential.token):
+        if not isinstance(credential, Credential) or (credential.provider, credential.owner, credential.repository) != (self.provider, owner, repository) or not callable(credential.token):
             raise PermissionError("credential scope mismatch")
         if not isinstance(revision, str) or not revision or len(revision) > 255 or "\x00" in revision:
             raise ValueError("invalid revision")
@@ -149,12 +150,12 @@ class GitHubRepository(ProviderRepository):
         if not isinstance(tree, list):
             raise ValueError("invalid provider tree")
         names = []
-        for item in tree[:MAX_ENTRIES]:
+        for item in tree:
             if item.get("type") == "blob" and item.get("mode") in ("100644", "100755"):
                 name = self._visible(item.get("path"))
                 if name is not None:
                     names.append(name)
-        return names, bool(obj.get("truncated")) or len(tree) > MAX_ENTRIES
+        return names, bool(obj.get("truncated"))
 
     def _read_file(self, path):
         _, obj = self._json(self._base + "/contents/" + quote(self._full(path), safe="/"), {"ref": self.commit})
@@ -176,7 +177,7 @@ class GitLabRepository(ProviderRepository):
         return obj["id"]
 
     def _list_files(self):
-        names, seen, page, count = [], set(), "1", 0
+        names, seen, page = [], set(), "1"
         for _ in range(MAX_PAGES):
             if page in seen:
                 raise ValueError("provider pagination loop")
@@ -185,7 +186,6 @@ class GitLabRepository(ProviderRepository):
             if not isinstance(entries, list) or len(entries) > 100:
                 raise ValueError("invalid provider tree")
             for item in entries:
-                count += 1
                 if item.get("type") == "blob" and item.get("mode") in ("100644", "100755"):
                     name = self._visible(item.get("path"))
                     if name is not None:

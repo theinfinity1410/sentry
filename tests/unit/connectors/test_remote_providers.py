@@ -46,7 +46,7 @@ class Fake:
 def fixture(request):
     cls, provider = request.param
     fake = Fake(provider)
-    cred = Credential("alice", "app", lambda: "scoped-token")
+    cred = Credential(fake.provider, "alice", "app", lambda: "scoped-token")
     repo = cls("alice", "app", cred, fake, enabled=True, revision="main", subtree="pkg", allowed_paths=["notes/**"])
     return repo, fake, cls, cred
 
@@ -70,8 +70,6 @@ def test_contract_pin_and_scope(fixture):
 
 def test_revocation_and_bounded_retry(fixture):
     repo, fake, _, _ = fixture
-    fake.failures = [429, 200]
-    # A synthetic 200 has no body; instead check that the retry count is bounded.
     fake.failures = [429, 429, 429]
     before = len(fake.calls)
     with pytest.raises(ConnectionError):
@@ -84,7 +82,7 @@ def test_revocation_and_bounded_retry(fixture):
 
 def test_gitlab_cursor_loop():
     fake = Fake("gitlab")
-    repo = GitLabRepository("alice", "app", Credential("alice", "app", lambda: "t"), fake, enabled=True)
+    repo = GitLabRepository("alice", "app", Credential(fake.provider, "alice", "app", lambda: "t"), fake, enabled=True)
     fake.loop = True
     with pytest.raises(ValueError, match="loop"):
         repo.list()
@@ -92,7 +90,7 @@ def test_gitlab_cursor_loop():
 def test_explicit_disable_and_callback_revocation():
     fake = Fake("github")
     token = ["t"]
-    credential = Credential("alice", "app", lambda: token[0])
+    credential = Credential(fake.provider, "alice", "app", lambda: token[0])
     with pytest.raises(PermissionError):
         GitHubRepository("alice", "app", credential, fake)
     repo = GitHubRepository("alice", "app", credential, fake, enabled=True)
@@ -110,7 +108,7 @@ def test_pagination_bound():
                 return 200, {'X-Next-Page': str(int(query['page']) + 1)}, b'[]'
             return super().request(method, path, query, token)
     fake = Pages('gitlab')
-    repo = GitLabRepository('alice', 'app', Credential('alice', 'app', lambda: 't'), fake, enabled=True)
+    repo = GitLabRepository('alice', 'app', Credential(fake.provider, 'alice', 'app', lambda: 't'), fake, enabled=True)
     assert repo.list()['truncated']
     assert len(fake.calls) == MAX_PAGES + 1
 
@@ -130,5 +128,13 @@ def test_rate_limit_recovers(fixture):
 def test_reject_provider_transport_mismatch():
     fake = Fake('gitlab')
     with pytest.raises(ValueError, match='transport provider'):
-        GitHubRepository('alice', 'app', Credential('alice', 'app', lambda: 't'), fake, enabled=True)
+        GitHubRepository('alice', 'app', Credential('github', 'alice', 'app', lambda: 't'), fake, enabled=True)
+    assert not fake.calls
+
+
+def test_credential_cannot_cross_providers():
+    fake = Fake("gitlab")
+    cred = Credential("github", "alice", "app", lambda: pytest.fail("token requested"))
+    with pytest.raises(PermissionError):
+        GitLabRepository("alice", "app", cred, fake, enabled=True)
     assert not fake.calls
