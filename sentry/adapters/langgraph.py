@@ -19,7 +19,7 @@ from collections.abc import Callable
 from typing import Any
 from uuid import uuid4
 
-from sentry.adapters.base import AgentAdapter, FinalAnswer, HookDecision, RuntimeHooks
+from sentry.adapters.base import AgentAdapter, FinalAnswer, HookDecision, RuntimeHooks, approved_arguments, safe_event
 from sentry.adapters.rawloop import EchoModel
 from sentry.core.events import (
     ModelMessage,
@@ -76,8 +76,9 @@ class LangGraphAdapter(AgentAdapter):
 
     def _write_event(self, event: ModelMessage | ToolCall | ToolResult | Verdict) -> None:
         self.events.append(event)
-        if self.trace_writer is not None:
-            self.trace_writer.append(event)
+        writer = getattr(self, "_run_writer", self.trace_writer)
+        if writer is not None:
+            writer.append(event if getattr(writer, "trusted_deterministic_fixture", False) is True else safe_event(event))
 
     def run(
         self,
@@ -95,6 +96,7 @@ class LangGraphAdapter(AgentAdapter):
           4. ``ToolResult``
           5. final assistant ``ModelMessage``
         """
+        self._run_writer = trace_writer if trace_writer is not None else self.trace_writer
         ts_start = now_timestamp()
         trace_id = uuid4()
         seq = 0
@@ -151,7 +153,8 @@ class LangGraphAdapter(AgentAdapter):
         seq += 1
 
         decision: HookDecision = hooks.on_tool_call(call)
-        if not decision.allow:
+        effective_args = approved_arguments(hooks, call, decision)
+        if effective_args is None:
             trace = Trace(
                 trace_id=trace_id,
                 task_id=task_id,
@@ -165,13 +168,13 @@ class LangGraphAdapter(AgentAdapter):
             return FinalAnswer(trace=trace, text="")
 
         try:
-            tool_output = tool_fn(**{"text": self.task_text})
+            tool_output = tool_fn(**effective_args)
             is_error = False
             error_msg = None
         except Exception as exc:
             tool_output = None
             is_error = True
-            error_msg = f"{type(exc).__name__}: {exc}"
+            error_msg = "[omitted]"
 
         result = ToolResult(
             call_id=call.call_id,

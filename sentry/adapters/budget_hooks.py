@@ -67,6 +67,10 @@ class BudgetedHooks:
 
     # ----- RuntimeHooks -----
 
+    def validate_rewrite(self, call, args):
+        validator = getattr(self.inner, "validate_rewrite", None)
+        return validator is not None and validator(call, args) is True
+
     def on_tool_call(self, call: ToolCall) -> HookDecision:
         if self.inner is not None:
             decision = self.inner.on_tool_call(call)
