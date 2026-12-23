@@ -69,9 +69,9 @@ class MemoryStore:
             try:
                 for key, retention in self._pending_retention.items():
                     self._set_retention(db, key, retention)
-                self._pending_retention.clear()
                 yield db
                 db.execute("COMMIT")
+                self._pending_retention.clear()
             except BaseException:
                 db.execute("ROLLBACK")
                 raise
