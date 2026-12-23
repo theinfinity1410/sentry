@@ -27,13 +27,55 @@ class LocalRepository:
             raise PermissionError("path outside repository")
         return current
 
+    def _read_bytes(self, path):
+        target = self._path(path)
+        if not stat.S_ISREG(target.lstat().st_mode):
+            raise PermissionError("regular files only")
+        if os.name == "nt":
+            import ctypes
+            import msvcrt
+            from ctypes import wintypes
+
+            with target.open("rb") as stream:
+                # Check the opened handle before consuming any bytes. A component
+                # may have been replaced since the earlier reparse-point check.
+                final_name = ctypes.WinDLL("kernel32", use_last_error=True).GetFinalPathNameByHandleW
+                final_name.argtypes = (wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD)
+                final_name.restype = wintypes.DWORD
+                buf = ctypes.create_unicode_buffer(32768)
+                size = final_name(msvcrt.get_osfhandle(stream.fileno()), buf, len(buf), 0)
+                if not size or size >= len(buf):
+                    raise PermissionError("unverifiable file handle")
+                actual = buf.value.removeprefix("\\\\?\\")
+                if actual.startswith("UNC\\"):
+                    actual = "\\\\" + actual[4:]
+                if actual != str(target):
+                    raise PermissionError("file path changed or aliased")
+                return stream.read(MAX_BYTES + 1)
+
+        # Pin each directory descriptor and refuse links even if a component
+        # changes between validation and open. Nonblocking avoids FIFO hangs.
+        flags = os.O_RDONLY | os.O_NOFOLLOW
+        directory = os.open(self.root, flags | os.O_DIRECTORY)
+        try:
+            *parents, name = path.split("/")
+            for part in parents:
+                child = os.open(part, flags | os.O_DIRECTORY, dir_fd=directory)
+                os.close(directory)
+                directory = child
+            fd = os.open(name, flags | os.O_NONBLOCK, dir_fd=directory)
+            with os.fdopen(fd, "rb") as stream:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise PermissionError("regular files only")
+                return stream.read(MAX_BYTES + 1)
+        finally:
+            os.close(directory)
+
     def read(self, path):
         path = normalize(path)
         if not self.rules.permitted(path):
             raise PermissionError("path denied")
-        target = self._path(path)
-        with target.open("rb") as stream:
-            data = stream.read(MAX_BYTES + 1)
+        data = self._read_bytes(path)
         return {"content": data[:MAX_BYTES].decode("utf-8", errors="replace"), "truncated": len(data) > MAX_BYTES}
 
     def _walk(self, path, end, state):

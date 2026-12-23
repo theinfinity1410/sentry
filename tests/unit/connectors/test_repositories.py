@@ -70,3 +70,26 @@ def test_unsupported_operation_is_not_exposed():
     config = SimpleNamespace(repositories={"x": SimpleNamespace(kind="limited", exclude=[])})
     assert [t.id for t in registry.tools(config, SimpleNamespace(read_paths={}))] == ["repo.x.read"]
 
+
+
+def test_ambiguous_windows_paths_and_root_exclusions(tmp_path):
+    (tmp_path / ".env").write_text("private")
+    (tmp_path / ".visible").write_text("public")
+    repo = LocalRepository(tmp_path, exclude=["**/.env*"])
+    assert repo.list()["entries"] == [".visible"]
+    assert repo.search("private")["matches"] == []
+    for name in (".env", ".env.", "notes:stream", ".. /file", "dir/C:/file"):
+        with pytest.raises((ValueError, PermissionError)):
+            repo.read(name)
+
+
+def test_missing_kind_prevents_all_factories():
+    seen = []
+    registry = RepositoryRegistry()
+    registry.register("known", lambda *_: seen.append(True))
+    config = SimpleNamespace(repositories={
+        name: SimpleNamespace(kind=name, exclude=[]) for name in ("known", "missing")
+    })
+    with pytest.raises(ValueError, match="unregistered"):
+        registry.tools(config, SimpleNamespace(read_paths={}))
+    assert not seen

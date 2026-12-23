@@ -18,6 +18,8 @@ class RepositoryRegistry:
         self._factories[kind] = factory
 
     def tools(self, config, profile):
+        if any(s.kind not in self._factories for s in config.repositories.values()):
+            raise ValueError("unregistered repository kind")
         result = []
         for name, settings in config.repositories.items():
             allowed = profile.read_paths.get(name)

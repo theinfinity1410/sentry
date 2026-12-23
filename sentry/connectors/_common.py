@@ -17,6 +17,8 @@ def normalize(path: str) -> str:
     if PureWindowsPath(path).drive or path.startswith("/"):
         raise ValueError("absolute paths are forbidden")
     parts = path.split("/")
+    if any(":" in part or (part != "." and part.endswith((" ", "."))) for part in parts):
+        raise ValueError("ambiguous Windows path")
     if ".." in parts:
         raise ValueError("path traversal is forbidden")
     return str(PurePosixPath(path))
