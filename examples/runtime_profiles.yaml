@@ -1,0 +1,15 @@
+version: 1
+repositories:
+  app:
+    kind: local
+    root: ..
+    exclude: [".git/**", "**/.env*"]
+profiles:
+  developer:
+    allow: [repo.app.search, repo.app.read]
+    max_calls: 20
+  assistant:
+    allow: [repo.app.read]
+    read_paths:
+      app: [notes/**]
+    max_calls: 5
