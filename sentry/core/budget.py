@@ -13,7 +13,9 @@ encode degradation in ad-hoc return values.
 
 from __future__ import annotations
 
-from collections import defaultdict
+import math
+import threading
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -207,9 +209,6 @@ __all__ = [
 #
 
 # Accounting for the opt-in runtime. Kept separate from legacy BudgetManager.
-import math
-import threading
-from collections import Counter
 
 
 class RuntimeBudget:
@@ -255,6 +254,17 @@ class RuntimeBudget:
                 trace["cost"] += cost
             return None
 
+    def release_unstarted(self, tool: str, cost: float | None) -> None:
+        """Undo a reservation only when the durable decision failed."""
+        with self._lock:
+            root = self._roots[self.root_id]
+            trace = root["traces"][self.trace_id]
+            trace["tools"][tool] -= 1
+            for account in (root, trace):
+                account["calls"] -= 1
+                if cost is not None and cost >= 0 and math.isfinite(cost):
+                    account["cost"] = max(0.0, account["cost"] - cost)
+
     def deny(self) -> None:
         with self._lock:
             root = self._roots[self.root_id]
@@ -271,4 +281,3 @@ class RuntimeBudget:
             root["traces"][self.trace_id]["refs"] -= 1
             if root["refs"] == 0:
                 del self._roots[self.root_id]
-

@@ -77,6 +77,8 @@ class Dispatcher:
         try:
             self.journal.record_decision(self.context.trace_id, call_id, journal_tool, status == "ok", reason)
         except Exception:
+            if status == "ok":
+                self._budget.release_unstarted(tool_id, tool.max_cost)
             return Result(call_id, "error", "storage_failure")
         content = None
         if status == "ok":

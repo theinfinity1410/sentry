@@ -64,7 +64,7 @@ async def test_atomic_budget_storage_timeout_and_cancellation():
     assert {r.reason for r in results} == {"timeout", "call_limit"}
     assert len(calls) == 1
     d.close()
-    d, journal = setup([tool(slow)])
+    d, journal = setup([tool(slow)], max_calls=1)
     journal.fail = True
     assert (await d.invoke("test.echo", {"x": 3})).reason == "storage_failure"
     assert calls == [1]
