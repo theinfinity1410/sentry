@@ -1,0 +1,1 @@
+﻿sentry-labs mcp serve --config /absolute/path/config.yaml --profile assistant --db /absolute/path/host.duckdb --session-id host-check --transport stdio

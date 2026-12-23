@@ -25,6 +25,7 @@ Request
 | **Budget** | Cap calls / tokens / cost / wall time; breaches become DENYs |
 | **Classifier** | 14-category failure taxonomy (heuristics + optional LLM judge) |
 | **Adapters** | `RawLoopAdapter`, Claude Agent SDK, LangGraph |
+| **MCP gateway** | [Experimental setup and host coverage](docs/mcp/hosts.md) for profile-bound repository and upstream reads |
 
 ## Layout
 

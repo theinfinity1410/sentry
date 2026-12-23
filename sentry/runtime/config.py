@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 
 import re
 
@@ -84,8 +85,89 @@ class ProfileSettings(_StrictModel):
         return values
 
 
+_Env = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")]
+_Name = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")]
+_Nonempty = Annotated[str, Field(min_length=1, pattern=r"^\S+$")]
+_LOOPBACK = {"localhost", "127.0.0.1", "::1"}
+
+
+def validate_destination(url: str, allowed_hosts: list[str]) -> None:
+    """Match exact DNS names or IPs, with cleartext limited to loopback."""
+    if not url.isascii() or "\\" in url or any(ord(c) <= 32 or ord(c) == 127 for c in url):
+        raise ValueError("invalid destination")
+    parts = urlsplit(url)
+    if (not parts.hostname or parts.hostname not in allowed_hosts
+            or parts.username is not None or parts.port == 0
+            or "%" in parts.netloc or "?" in url or "#" in url):
+        raise ValueError("destination must be explicitly allowed and credential-free")
+    if parts.scheme != "https" and not (parts.scheme == "http" and parts.hostname in _LOOPBACK):
+        raise ValueError("remote destinations require HTTPS")
+
+
+class _Upstream(_StrictModel):
+    read_only: list[_Name] = Field(default_factory=list)
+    timeout: float = Field(default=10.0, gt=0)
+
+    @field_validator("read_only")
+    @classmethod
+    def unique_tools(cls, names: list[str]) -> list[str]:
+        if len(set(names)) != len(names):
+            raise ValueError("duplicate read-only classification")
+        return names
+
+
+class StdioSettings(_Upstream):
+    transport: Literal["stdio"]
+    argv: list[str] = Field(min_length=1)
+    env: list[_Env] = Field(default_factory=list)
+
+    @field_validator("argv")
+    @classmethod
+    def check_command(cls, argv: list[str]) -> list[str]:
+        if not argv[0].strip() or any("\x00" in arg for arg in argv):
+            raise ValueError("invalid upstream command")
+        return argv
+
+
+class HttpSettings(_Upstream):
+    transport: Literal["http"]
+    url: str
+    allowed_hosts: list[_Nonempty] = Field(min_length=1)
+    token_env: _Env
+
+    @model_validator(mode="after")
+    def check_destination(self) -> "HttpSettings":
+        validate_destination(self.url, self.allowed_hosts)
+        return self
+
+
+class HttpServerSettings(_StrictModel):
+    host: Literal["127.0.0.1", "::1", "localhost"] = "127.0.0.1"
+    port: int = Field(default=8765, ge=1, le=65535)
+    origins: list[_Nonempty] = Field(min_length=1)
+    issuer: _Nonempty
+    audience: _Nonempty
+    key_env: _Env
+    scopes: list[_Nonempty] = Field(min_length=1)
+    principals: dict[_Nonempty, list[_Nonempty]] = Field(min_length=1)
+    max_sessions: int = Field(default=32, ge=1, le=1024)
+    session_ttl: int = Field(default=900, ge=1, le=86400)
+
+    @field_validator("origins")
+    @classmethod
+    def check_origins(cls, origins: list[str]) -> list[str]:
+        for origin in origins:
+            parts = urlsplit(origin)
+            validate_destination(origin, [parts.hostname or ""])
+            if parts.path or "*" in origin:
+                raise ValueError("expected exact origin")
+        return origins
+
+
 class RuntimeConfig(_StrictModel):
     version: int
+    upstreams: dict[_Name, Annotated[StdioSettings | HttpSettings, Field(discriminator="transport")]] = Field(default_factory=dict)
+    http: HttpServerSettings | None = None
     repositories: dict[str, RepositorySettings] = Field(default_factory=dict)
     profiles: dict[str, ProfileSettings]
     source: Path
@@ -96,6 +178,14 @@ class RuntimeConfig(_StrictModel):
             raise ValueError(f"unsupported config version: {self.version}")
         if not self.profiles:
             raise ValueError("at least one profile is required")
+        if self.http:
+            for profiles in self.http.principals.values():
+                if not profiles or not set(profiles) <= self.profiles.keys():
+                    raise ValueError("invalid HTTP principal profile")
+            for upstream in self.upstreams.values():
+                refs = upstream.env if isinstance(upstream, StdioSettings) else [upstream.token_env]
+                if any(ref.casefold() == self.http.key_env.casefold() for ref in refs):
+                    raise ValueError("HTTP signing key cannot be shared with upstreams")
         for name, repo in self.repositories.items():
             if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
                 raise ValueError("invalid repository name")
@@ -110,8 +200,12 @@ class RuntimeConfig(_StrictModel):
                 if repo_name not in self.repositories:
                     raise ValueError(f"profile {name!r} references unknown repository {repo_name!r}")
             for tool_id in [*profile.allow, *profile.tool_limits]:
+                if re.fullmatch(r"mcp\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", tool_id):
+                    if tool_id.split(".")[1] not in self.upstreams:
+                        raise ValueError("unknown MCP upstream")
+                    continue
                 if not re.fullmatch(r"repo\.[A-Za-z0-9_-]+\.(list|read|search)", tool_id):
-                    raise ValueError("unsupported Phase 1 repository grant")
+                    raise ValueError("unsupported tool grant")
                 if tool_id.startswith("repo."):
                     parts = tool_id.split(".")
                     if len(parts) < 3 or parts[1] not in self.repositories:
@@ -144,4 +238,5 @@ def load_config(path: str | Path) -> RuntimeConfig:
     return config.model_copy(update={"repositories": repositories})
 
 
-__all__ = ["ProfileSettings", "RepositorySettings", "RuntimeConfig", "load_config"]
+__all__ = ["ProfileSettings", "RepositorySettings", "RuntimeConfig", "load_config",
+           "StdioSettings", "HttpSettings", "HttpServerSettings", "validate_destination"]
