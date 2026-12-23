@@ -82,6 +82,13 @@ async def demo(base: Path):
                 token = approvals.request(request, lambda r: r.diff == (
                     "--- a/notes.txt\n+++ b/notes.txt\n@@ -1 +1 @@\n-Draft\n+Reviewed\n"))
                 assert token
+                try:
+                    patches.apply(preview, request, token, approvals, actor=owner,
+                                  profile=name, policy_revision="changed", authorize=lambda p: True)
+                except PermissionError:
+                    assert file.read_bytes() == b"Draft\n"
+                else:
+                    raise AssertionError("stale approval accepted")
                 call = uuid4()
                 journal.record_decision(root, call, request.tool, True, "approved")
                 try:
