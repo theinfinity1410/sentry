@@ -113,6 +113,24 @@ class HttpClient:
         self._session = None
         self._stack = None
 
+    async def resource_page(self, cursor):
+        async with self._call_lock:
+            if self._session is None or self._invalid:
+                raise RuntimeError("upstream unavailable")
+            async with asyncio.timeout(self.settings.timeout):
+                page = await self._session.list_resources(cursor=cursor)
+            return page.model_dump(by_alias=True, exclude_none=True, mode="json")
+
+    async def resource_read(self, uri):
+        async with self._call_lock:
+            if self._session is None or self._invalid:
+                raise RuntimeError("upstream unavailable")
+            async with asyncio.timeout(self.settings.timeout):
+                from pydantic import AnyUrl
+
+                result = await self._session.read_resource(AnyUrl(uri))
+            return result.model_dump(by_alias=True, exclude_none=True, mode="json")
+
     async def discover(self):
         async with self._call_lock:
             return await self._discover()

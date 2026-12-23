@@ -127,11 +127,16 @@ async def gateway(config, profile, journal, session_id):
     status = "failed"
     try:
         async with AsyncExitStack() as stack:
+            from sentry.mcp.resources import MAX_BYTES, MAX_RESOURCES, Resources, public_uri
+
             tools = RepositoryRegistry().tools(config, grants)
+            resource_managers = {}
+            resource_tools = []
             for upstream, settings in getattr(config, "upstreams", {}).items():
                 classified = set(settings.read_only)
                 requested = {name for name in classified if f"mcp.{upstream}.{name}" in grants.allow}
-                if not requested:
+                resource_scope = getattr(grants, "resource_uris", {}).get(upstream, [])
+                if not requested and not resource_scope:
                     continue
                 if getattr(settings, "transport", "stdio") == "http":
                     from sentry.mcp.http import HttpClient
@@ -141,8 +146,25 @@ async def gateway(config, profile, journal, session_id):
                     from sentry.mcp.client import StdioClient
 
                     client = StdioClient(settings)
-                client = await stack.enter_async_context(client)
-                discovered = await client.discover()
+                try:
+                    client = await stack.enter_async_context(client)
+                except Exception:
+                    # An unavailable provider must not hide other providers.
+                    continue
+                if resource_scope:
+                    manager = Resources(client, upstream, resource_scope)
+                    resource_managers[upstream] = manager
+                    resource_tools.append(Tool(
+                        f"resource.{upstream}.read",
+                        {"type": "object", "properties": {"uri": {"type": "string"}}, "required": ["uri"], "additionalProperties": False},
+                        manager.read, authorize=lambda args, manager=manager: args["uri"] in manager.allowed,
+                    ))
+                try:
+                    discovered = await client.discover() if requested else {}
+                except Exception:
+                    resource_managers.pop(upstream, None)
+                    resource_tools = [tool for tool in resource_tools if tool.id != f"resource.{upstream}.read"]
+                    continue
                 for name, schema in discovered.items():
                     if name not in requested:
                         continue
@@ -166,7 +188,8 @@ async def gateway(config, profile, journal, session_id):
                             bind_call(client, name, settings.timeout),
                         )
                     )
-            dispatcher = Dispatcher(context, grants, tools, journal)
+            effective_grants = grants.model_copy(update={"allow": [*grants.allow, *(tool.id for tool in resource_tools)]})
+            dispatcher = Dispatcher(context, effective_grants, [*tools, *resource_tools], journal)
             server = _GatewayServer("sentry", version=SDK_VERSION)
 
             @server.list_tools()
@@ -180,6 +203,39 @@ async def gateway(config, profile, journal, session_id):
                     for tool in tools
                     if tool.id in grants.allow and tool.effect == "read"
                 ]
+
+            @server.list_resources()
+            async def list_resources():
+                resources = []
+                total = 0
+                for upstream, manager in resource_managers.items():
+                    try:
+                        catalog = await manager.list()
+                        candidates = [types.Resource(uri=public_uri(upstream, uri), name=item["name"])
+                                      for uri, item in catalog.items()]
+                    except Exception:
+                        # Do not expose provider errors or suppress healthy providers.
+                        continue
+                    for resource in candidates:
+                        size = len(resource.model_dump_json(by_alias=True, exclude_none=True).encode("utf-8"))
+                        if len(resources) >= MAX_RESOURCES or total + size > MAX_BYTES:
+                            return resources
+                        resources.append(resource)
+                        total += size
+                return resources
+
+            @server.read_resource()
+            async def read_resource(uri):
+                requested_uri = str(uri)
+                for upstream, manager in resource_managers.items():
+                    for original in manager.allowed:
+                        if public_uri(upstream, original) == requested_uri:
+                            result = await dispatcher.invoke(f"resource.{upstream}.read", {"uri": original})
+                            if result.status == "ok" and isinstance(result.content, str):
+                                from mcp.server.lowlevel.helper_types import ReadResourceContents
+                                return [ReadResourceContents(content=result.content, mime_type="text/plain")]
+                            raise ValueError("resource unavailable")
+                raise ValueError("resource unavailable")
 
             async def call_tool(request: types.CallToolRequest):
                 result = await dispatcher.invoke(request.params.name, request.params.arguments or {})

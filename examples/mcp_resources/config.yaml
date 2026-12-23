@@ -1,0 +1,12 @@
+﻿# Resource grants are exact upstream URIs, scoped independently per profile.
+version: 1
+upstreams:
+  docs:
+    transport: stdio
+    argv: [python, -m, your_trusted_mcp_server]
+profiles:
+  reader:
+    allow: []
+    resource_uris:
+      docs: ["file://docs.example/guide"]
+    max_calls: 10
