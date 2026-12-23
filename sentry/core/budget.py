@@ -205,3 +205,70 @@ __all__ = [
     "iter_breaches",
 ]
 #
+
+# Accounting for the opt-in runtime. Kept separate from legacy BudgetManager.
+import math
+import threading
+from collections import Counter
+
+
+class RuntimeBudget:
+    """Atomic, process-local accounting shared by dispatchers with a root ID."""
+
+    _lock = threading.RLock()
+    _roots: dict[Any, dict[str, Any]] = {}
+
+    def __init__(self, root_id: Any, trace_id: Any) -> None:
+        self.root_id, self.trace_id = root_id, trace_id
+        self.closed = False
+        with self._lock:
+            root = self._roots.setdefault(root_id, {"refs": 0, "calls": 0, "cost": 0.0, "traces": {}, "denials": 0})
+            root["refs"] += 1
+            trace = root["traces"].setdefault(trace_id, {"refs": 0, "calls": 0, "tools": Counter(), "cost": 0.0, "denials": 0})
+            trace["refs"] += 1
+
+    def reserve(self, tool: str, max_calls: int, tool_limit: int | None,
+                max_cost: float | None, cost: float | None) -> str | None:
+        with self._lock:
+            if self.closed:
+                raise RuntimeError("budget is closed")
+            root = self._roots[self.root_id]
+            trace = root["traces"][self.trace_id]
+            reason = None
+            if trace["calls"] >= max_calls or root["calls"] >= max_calls:
+                reason = "call_limit"
+            elif tool_limit is not None and trace["tools"][tool] >= tool_limit:
+                reason = "tool_limit"
+            elif max_cost is not None and (cost is None or cost < 0 or not math.isfinite(cost)):
+                reason = "unknown_cost"
+            elif max_cost is not None and (trace["cost"] + cost > max_cost or root["cost"] + cost > max_cost):
+                reason = "cost_limit"
+            if reason:
+                root["denials"] += 1
+                trace["denials"] += 1
+                return reason
+            root["calls"] += 1
+            trace["calls"] += 1
+            trace["tools"][tool] += 1
+            if cost is not None and cost >= 0 and math.isfinite(cost):
+                root["cost"] += cost
+                trace["cost"] += cost
+            return None
+
+    def deny(self) -> None:
+        with self._lock:
+            root = self._roots[self.root_id]
+            root["denials"] += 1
+            root["traces"][self.trace_id]["denials"] += 1
+
+    def close(self) -> None:
+        with self._lock:
+            if self.closed:
+                return
+            self.closed = True
+            root = self._roots[self.root_id]
+            root["refs"] -= 1
+            root["traces"][self.trace_id]["refs"] -= 1
+            if root["refs"] == 0:
+                del self._roots[self.root_id]
+
