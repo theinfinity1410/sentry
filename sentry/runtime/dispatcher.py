@@ -123,4 +123,15 @@ class Dispatcher:
             return False
         if paths is None:
             return True
+        if self._ancestor_profiles:
+            from sentry.connectors._common import matches
+
+            # The repository itself is bound to the root profile. A narrower
+            # descendant must cover the entire subtree before enumeration.
+            if parts[-1] in {"list", "search"}:
+                return any(pattern == "**" or (
+                    pattern.endswith("/**") and
+                    (matches(str(p), pattern[:-3]) or matches(str(p), pattern))
+                ) for pattern in paths)
+            return any(matches(str(p), pattern) for pattern in paths)
         return any(fnmatch.fnmatchcase(str(p), pattern) for pattern in paths)

@@ -19,7 +19,7 @@ class Journal:
 def setup(max_calls=2):
     root = uuid4()
     context = RunContext(root, root, 'p', 's', 'root', 'v')
-    auth = Authority(frozenset({'repo.app.read'}), (('app', ('safe/*',)),), max_calls)
+    auth = Authority(frozenset({'repo.app.read'}), (('app', ('safe/*', 'safe/narrow/*')),), max_calls)
     tool = Tool('repo.app.read', {'type': 'object'}, lambda path: path)
     journal = Journal()
     return Team(context, 'owner', auth, [tool], journal), journal
@@ -34,6 +34,7 @@ async def test_scope_dependencies_and_lineage():
     team, journal = setup()
     async def first(invoke, inputs):
         assert (await invoke('repo.app.read', {'path': 'secret/x'})).reason == 'scope_denied'
+        assert (await invoke('repo.app.read', {'path': 'safe/nested/x'})).reason == 'scope_denied'
         return (await invoke('repo.app.read', {'path': 'safe/x'})).content
     async def second(invoke, inputs): return inputs['first']
     result = await team.run((task('first', first), task('second', second, ('first',))))
