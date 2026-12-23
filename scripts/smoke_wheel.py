@@ -21,6 +21,15 @@ def main() -> None:
         run("-m", "pip", "check")
         run("-m", "sentry", "run", "--db", "demo.duckdb")
         run("-c", "from sentry.runtime.contracts import RunContext, Repository, Result")
+        # Discover adapters from the checkout, import them only from the wheel.
+        # A missing module or an eager SDK import must fail the core-only job.
+        adapters = sorted(
+            f"sentry.adapters.{path.stem}"
+            for path in (root / "sentry" / "adapters").glob("*.py")
+            if path.stem != "__init__"
+        )
+        run("-c", "import importlib\n"
+            f"for name in {adapters!r}: importlib.import_module(name)")
         # Feature PRs land independently. Check every Phase 3 module present
         # in this checkout against the isolated installation.
         for module in (

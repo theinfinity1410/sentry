@@ -1,220 +1,107 @@
-"""LangGraph adapter — Phase 2 stub with parity to RawLoopAdapter.
-
-Mirrors :class:`RawLoopAdapter`'s event shape and hook integration so
-the policy gate + trace store are interchangeable across adapters. Real
-LangGraph integration is wired in Phase 5 when the bench harness needs
-multi-step graph orchestration; the public surface of this module is
-stable enough that swap is a one-line change.
-
-Why a stub now? Phase 2's acceptance ("same task runs under Claude SDK
-AND LangGraph with identical policy behavior") requires the parity
-contract to be coded and tested even before LangGraph becomes a real
-hard dependency. This keeps the cross-adapter parity test small and
-fast.
-"""
-
+﻿"""LangGraph adapter using a graph with separate policy and execution nodes."""
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any
+from typing import Any, Callable, TypedDict
 from uuid import uuid4
 
-from sentry.adapters.base import AgentAdapter, FinalAnswer, HookDecision, RuntimeHooks, approved_arguments, safe_event
+from sentry.adapters.base import AgentAdapter, FinalAnswer, RuntimeHooks, approved_arguments, safe_event
 from sentry.adapters.rawloop import EchoModel
-from sentry.core.events import (
-    ModelMessage,
-    ToolCall,
-    ToolResult,
-    Trace,
-    Verdict,
-    canonical_args_hash,
-    now_timestamp,
-)
-from sentry.core.trace import TraceWriter
+from sentry.core.events import ModelMessage, ToolCall, ToolResult, Trace, canonical_args_hash, now_timestamp
+
+
+class _State(TypedDict, total=False):
+    call: Any
+    arguments: Any
+    output: Any
+    denied: bool
+    answer: str
 
 
 class LangGraphAdapter(AgentAdapter):
-    """Reference LangGraph-shaped adapter (Phase-2 stub).
-
-    Event shape matches :class:`RawLoopAdapter` exactly so cross-adapter
-    parity tests compare event streams byte-for-byte (modulo UUID
-    identity, which the test fixture pins).
-
-    Args:
-        tools: ``name -> callable`` mapping registered against the
-            ``AgentAdapter`` base.
-        trace_writer: Optional persistence sink; when ``None`` events
-            accumulate in-memory (used by the parity test).
-        echo_model: Surrogate model callable. Defaults to
-            :class:`EchoModel`; tests can swap for a one-shot stub.
-        task_text: User-side task text (passed through to the model).
-        graph_name: Optional graph identifier (recorded on assistant
-            messages for diagnosability). Default ``"stub"``.
-    """
-
     name = "langgraph"
     model_id = "echo-1"
 
-    def __init__(
-        self,
-        *,
-        tools: dict[str, Callable[..., Any]] | None = None,
-        trace_writer: TraceWriter | None = None,
-        echo_model: EchoModel | None = None,
-        task_text: str = "demo",
-        graph_name: str = "stub",
-    ) -> None:
+    def __init__(self, *, tools=None, trace_writer=None, echo_model=None, task_text="demo", graph_name="graph"):
         super().__init__()
         self.trace_writer = trace_writer
         self.echo_model = echo_model or EchoModel()
         self.task_text = task_text
         self.graph_name = graph_name
-        self.events: list[ModelMessage | ToolCall | ToolResult | Verdict] = []
-        if tools:
-            for name_, fn in tools.items():
-                self.register_tool(name_, fn)
+        self.events = []
+        for name, fn in (tools or {}).items():
+            self.register_tool(name, fn)
 
-    def _write_event(self, event: ModelMessage | ToolCall | ToolResult | Verdict) -> None:
-        self.events.append(event)
-        writer = getattr(self, "_run_writer", self.trace_writer)
-        if writer is not None:
-            writer.append(event if getattr(writer, "trusted_deterministic_fixture", False) is True else safe_event(event))
-
-    def run(
-        self,
-        task_id: str,
-        *,
-        hooks: RuntimeHooks,
-        trace_writer: TraceWriter | None = None,
-    ) -> FinalAnswer:
-        """Run the LangGraph-shaped loop.
-
-        Identical event sequence to :meth:`RawLoopAdapter.run`:
-          1. user ``ModelMessage``
-          2. ``ToolCall`` against first registered tool
-          3. ``HookDecision``; DENY short-circuits
-          4. ``ToolResult``
-          5. final assistant ``ModelMessage``
-        """
-        self._run_writer = trace_writer if trace_writer is not None else self.trace_writer
-        ts_start = now_timestamp()
-        trace_id = uuid4()
-        seq = 0
-        user_msg = ModelMessage(
-            msg_id=uuid4(),
-            trace_id=trace_id,
-            seq=seq,
-            role="user",
-            content=self.task_text,
-            model_id=self.model_id,
-            response_id=f"req_{trace_id.hex[:8]}",
-            ts=ts_start,
-        )
-        self._write_event(user_msg)
-        seq += 1
-
-        if not self.tools:
-            answer = self.echo_model.complete(user_text=self.task_text)
-            final = ModelMessage(
-                msg_id=uuid4(),
-                trace_id=trace_id,
-                seq=seq,
-                role="assistant",
-                content=answer,
-                model_id=self.model_id,
-                response_id=f"req_{trace_id.hex[:8]}.final",
-                ts=now_timestamp(),
-            )
-            self._write_event(final)
-            trace = Trace(
-                trace_id=trace_id,
-                task_id=task_id,
-                model_id=self.model_id,
-                events=list(self.events),
-                final_answer=answer,
-                start_ts=ts_start,
-                end_ts=final.ts,
-            )
-            hooks.on_final_answer(trace, None)
-            return FinalAnswer(trace=trace, text=answer)
-
-        tool_name, tool_fn = next(iter(self.tools.items()))
-        call = ToolCall(
-            call_id=uuid4(),
-            tool=tool_name,
-            args={"text": self.task_text},
-            trace_id=trace_id,
-            seq=seq,
-            ts=now_timestamp(),
-            parent_msg_id=user_msg.msg_id,
-            args_hash=canonical_args_hash({"text": self.task_text}),
-        )
-        self._write_event(call)
-        seq += 1
-
-        decision: HookDecision = hooks.on_tool_call(call)
-        effective_args = approved_arguments(hooks, call, decision)
-        if effective_args is None:
-            trace = Trace(
-                trace_id=trace_id,
-                task_id=task_id,
-                model_id=self.model_id,
-                events=list(self.events),
-                final_answer="",
-                start_ts=ts_start,
-                end_ts=now_timestamp(),
-            )
-            hooks.on_final_answer(trace, None)
-            return FinalAnswer(trace=trace, text="")
-
+    def run(self, task_id: str, *, hooks: RuntimeHooks, trace_writer=None) -> FinalAnswer:
         try:
-            tool_output = tool_fn(**effective_args)
-            is_error = False
-            error_msg = None
-        except Exception as exc:
-            tool_output = None
-            is_error = True
-            error_msg = "[omitted]"
+            from langgraph.graph import END, START, StateGraph
+        except ImportError as exc:
+            raise ImportError("LangGraphAdapter requires the optional 'langgraph' dependency") from exc
+        writer = trace_writer if trace_writer is not None else self.trace_writer
+        events = []
+        self.events = events
+        trace_id, start = uuid4(), now_timestamp()
 
-        result = ToolResult(
-            call_id=call.call_id,
-            tool=tool_name,
-            result=tool_output,
-            is_error=is_error,
-            error=error_msg,
-            latency_ms=0.0,
-            trace_id=trace_id,
-            seq=seq,
-            ts=now_timestamp(),
-        )
-        self._write_event(result)
-        seq += 1
-        hooks.on_tool_result(call, result)
+        def emit(event):
+            events.append(event)
+            if writer is not None:
+                writer.append(event if getattr(writer, "trusted_deterministic_fixture", False) is True else safe_event(event))
 
-        final_text = self.echo_model.complete(user_text=self.task_text) + "::" + (tool_output if isinstance(tool_output, str) else str(tool_output))
-        final = ModelMessage(
-            msg_id=uuid4(),
-            trace_id=trace_id,
-            seq=seq,
-            role="assistant",
-            content=final_text,
-            model_id=self.model_id,
-            response_id=f"req_{trace_id.hex[:8]}.final",
-            ts=now_timestamp(),
-        )
-        self._write_event(final)
-        trace = Trace(
-            trace_id=trace_id,
-            task_id=task_id,
-            model_id=self.model_id,
-            events=list(self.events),
-            final_answer=final_text,
-            start_ts=ts_start,
-            end_ts=final.ts,
-        )
-        hooks.on_final_answer(trace, None)
-        return FinalAnswer(trace=trace, text=final_text)
+        user = ModelMessage(msg_id=uuid4(), trace_id=trace_id, seq=0, role="user", content=self.task_text,
+                            model_id=self.model_id, response_id=f"req_{trace_id.hex[:8]}", ts=start)
+        emit(user)
+
+        def decide(state: _State) -> dict:
+            if not self.tools:
+                return {}
+            name = next(iter(self.tools))
+            args = {"text": self.task_text}
+            call = ToolCall(call_id=uuid4(), tool=name, args=args, trace_id=trace_id, seq=len(events),
+                            ts=now_timestamp(), parent_msg_id=user.msg_id, args_hash=canonical_args_hash(args))
+            emit(call)
+            args = approved_arguments(hooks, call, hooks.on_tool_call(call))
+            return {"call": call, "arguments": args, "denied": args is None}
+
+        def execute(state: _State) -> dict:
+            call = state["call"]
+            try:
+                output = self.tools[call.tool](**state["arguments"])
+                error = None
+            except Exception:
+                output, error = None, "[omitted]"
+            result = ToolResult(call_id=call.call_id, tool=call.tool, result=output, is_error=error is not None,
+                                error=error, latency_ms=0.0, trace_id=trace_id, seq=len(events), ts=now_timestamp())
+            emit(result)
+            hooks.on_tool_result(call, result)
+            return {"output": output}
+
+        def finish(state: _State) -> dict:
+            if state.get("denied"):
+                return {"answer": ""}
+            answer = self.echo_model.complete(user_text=self.task_text)
+            if "call" in state:
+                answer += "::" + str(state.get("output"))
+            emit(ModelMessage(msg_id=uuid4(), trace_id=trace_id, seq=len(events), role="assistant", content=answer,
+                              model_id=self.model_id, response_id=f"req_{trace_id.hex[:8]}.final", ts=now_timestamp()))
+            return {"answer": answer}
+
+        graph = StateGraph(_State)
+        graph.add_node("policy", decide)
+        graph.add_node("execute", execute)
+        graph.add_node("finish", finish)
+        graph.add_edge(START, "policy")
+        graph.add_conditional_edges("policy", lambda state: "finish" if state.get("denied") or "call" not in state else "execute")
+        graph.add_edge("execute", "finish")
+        graph.add_edge("finish", END)
+        answer = ""
+        try:
+            state = graph.compile().invoke({})
+            answer = state["answer"]
+            return FinalAnswer(trace=Trace(trace_id=trace_id, task_id=task_id, model_id=self.model_id,
+                                          events=list(events), final_answer=answer, start_ts=start, end_ts=now_timestamp()), text=answer)
+        finally:
+            trace = Trace(trace_id=trace_id, task_id=task_id, model_id=self.model_id, events=list(events),
+                          final_answer=answer, start_ts=start, end_ts=now_timestamp())
+            hooks.on_final_answer(trace, None)
 
 
 __all__ = ["LangGraphAdapter"]
-#

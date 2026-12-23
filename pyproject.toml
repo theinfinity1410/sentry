@@ -16,12 +16,16 @@ dependencies = [
     "PyYAML",
     "jsonschema",
     "prometheus-client",
+    "tzdata; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
 mcp = ["mcp==1.26.0", "PyJWT>=2.10,<3", "httpx>=0.27,<1", "uvicorn>=0.30,<1"]
-claude = ["claude-agent-sdk", "anthropic"]
-langgraph = ["langgraph"]
+claude = ["claude-agent-sdk>=0.2.204,<0.3", "anthropic"]
+langgraph = ["langgraph>=1.3.6,<2"]
+crewai = ["crewai>=1.15.54,<2"]
+autogen = ["autogen-core>=0.7,<0.8"]
+openai-agents = ["openai-agents>=0.29,<0.30"]
 bench = ["matplotlib", "numpy<2", "pyarrow<26"]
 dev = ["pytest", "pytest-asyncio", "pytest-cov", "hypothesis", "build"]
 
@@ -30,3 +34,9 @@ sentry-labs = "sentry.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["sentry*"]
+
+[tool.uv]
+conflicts = [
+    [{ extra = "bench" }, { extra = "crewai" }],
+    [{ extra = "crewai" }, { extra = "openai-agents" }, { extra = "mcp" }],
+]

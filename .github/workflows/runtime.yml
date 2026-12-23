@@ -10,6 +10,34 @@ permissions:
   contents: read
 
 jobs:
+  frameworks:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {extra: langgraph, module: langgraph.graph, selection: "langgraph or parity or phase1_enforcement or phase4_workflow"}
+          - {extra: claude, module: claude_agent_sdk, selection: claude_sdk_hooks}
+          - {extra: autogen, module: autogen_core, selection: autogen}
+          - {extra: crewai, module: crewai, selection: crewai}
+          - {extra: openai-agents, module: agents, selection: openai}
+    env:
+      OTEL_SDK_DISABLED: 'true'
+      CREWAI_DISABLE_TELEMETRY: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e ".[dev,${{ matrix.extra }}]"
+      - run: python -c "import ${{ matrix.module }}"
+      - run: >-
+          python -m pytest -q tests/unit/adapters
+          tests/integration/test_cross_adapter_parity.py
+          tests/integration/test_claude_sdk_parity.py
+          tests/integration/test_phase4_workflow.py
+          -k "${{ matrix.selection }}"
+
   wheel:
     strategy:
       matrix:

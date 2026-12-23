@@ -1,36 +1,7 @@
-"""Claude Agent SDK adapter (ADAPT-02 — ClaudeSdkAdapter).
+"""Legacy synchronous fake-client adapter.
 
-Wraps the Claude Agent SDK (``claude_agent_sdk``) as one of three runtime
-adapters (rawloop + langgraph + claude_sdk). The SDK exposes a
-``.query(prompt, **kw) -> Iterator[Message]`` API where each yielded
-message carries a ``kind`` discriminator (``text`` for assistant prose,
-``tool_use`` for a proposed invocation). The adapter translates those
-events into the same append-only event sequence as :class:`RawLoopAdapter`
-so the policy gate, trace store, verifier, and classifier remain
-adapter-agnostic.
-
-Design rules:
-
-  * **No SDK import.** The SDK is *injected* via a ``client`` parameter so
-    this module has zero runtime dependency on ``claude_agent_sdk``. Tests
-    pass a fake; production users pass ``claude_agent_sdk.ClaudeSDKClient``
-    (or whatever the upstream SDK exposes). The only contract is the duck-
-    typed ``query(prompt, **kw) -> Iterator[Any]`` method.
-  * **Parity event sequence.** Same 4-event shape as rawloop for an echo
-    task: ``model_message`` (user) -> ``tool_call`` -> ``tool_result`` ->
-    ``model_message`` (assistant). The cross-adapter parity test enforces
-    this byte-for-byte (modulo UUIDs).
-  * **Hooks-first.** Every tool call is gated through
-    ``hooks.on_tool_call`` before the registered tool fn runs; a DENY
-    decision short-circuits the loop, leaving ``on_final_answer`` to be
-    invoked once with an empty final answer.
-  * **Tool errors are surfaced, not swallowed.** A tool that raises turns
-    into ``ToolResult(is_error=True, error=...)`` and the loop continues
-    to the final-answer hook.
-
-The default ``model_id`` is ``"claude-haiku-4-5-20251001"`` (cheapest
-production model; spec'd in TRD-v1 § 1.4 + PRD-v1 § 2.1 F3). Override
-via the ``model_id`` kwarg when wiring a different Claude generation.
+This protocol is not the Claude Agent SDK and does not intercept provider tools.
+Use ``ClaudeSdkHookBridge`` with SDK options for native pre-execution hooks.
 """
 
 from __future__ import annotations
@@ -65,12 +36,12 @@ DEFAULT_MODEL_ID = "claude-haiku-4-5-20251001"
 
 
 class ClaudeSdkAdapter(AgentAdapter):
-    """Adapter that drives the Claude Agent SDK through Sentry's hook surface.
+    """Adapter for the legacy synchronous fake-client protocol.
 
     Args:
         client: Duck-typed SDK client. Must expose
-            ``query(prompt, **kw) -> Iterable[Any]``. Production users pass
-            ``claude_agent_sdk.ClaudeSDKClient``; tests pass a fake.
+            ``query(prompt, **kw) -> Iterable[Any]``. This is not the native
+            Claude Agent SDK client interface.
         tools: Optional dict of pre-registered tools (mirrors rawloop API).
         trace_writer: Optional :class:`TraceWriter` for persistence; when
             ``None`` events accumulate in-memory (used by parity tests).

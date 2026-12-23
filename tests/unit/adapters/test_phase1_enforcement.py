@@ -30,6 +30,8 @@ class Rewrite:
 @pytest.mark.parametrize("kind", ["raw", "graph", "claude"])
 @pytest.mark.parametrize("valid", [True, False])
 def test_rewrite_is_revalidated_and_invoked_once(kind, valid):
+    if kind == "graph":
+        pytest.importorskip("langgraph.graph")
     seen = []
     tools = {"echo": lambda **args: seen.append(args)}
     if kind == "claude":

@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+pytest.importorskip("langgraph.graph")
+
 from sentry.adapters.langgraph import LangGraphAdapter
 from sentry.adapters.rawloop import RawLoopAdapter
 from sentry.policy.gate import PolicyGate
