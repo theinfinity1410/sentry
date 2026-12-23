@@ -2,7 +2,7 @@ from uuid import uuid4
 
 from sentry.core.events import ModelMessage, ToolCall, ToolResult
 from sentry.core.replay import replay
-from sentry.core.trace import Journal, TraceReader, TraceWriter
+from sentry.core.trace import TraceReader, TraceWriter
 from sentry.runtime.contracts import RunContext
 from sentry.adapters.replay_exec import replay_execution
 
@@ -11,7 +11,7 @@ def test_sessions_restart_and_structural_replay(tmp_path):
     db = tmp_path / 'sessions.duckdb'
     first, second, call = uuid4(), uuid4(), uuid4()
     with TraceWriter(db) as writer:
-        journal = Journal(writer)
+        journal = writer
         for tid, profile in [(first, 'developer'), (second, 'assistant')]:
             journal.start_run(RunContext(tid, tid, profile, 'session', 'task-id', 'rev'))
         journal.record_decision(first, call, 'repo.read', False, 'denied')
@@ -43,3 +43,19 @@ def test_storage_omits_nested_payloads_and_export(tmp_path):
     report = replay(tid, db)
     assert report.omitted_count == 1 and report.exit_code == 0
     assert replay_execution(tid, db).exit_code == 2
+
+
+def test_single_writer_and_interrupted_call(tmp_path):
+    import pytest
+
+    db = tmp_path / "journal.duckdb"
+    tid, cid = uuid4(), uuid4()
+    with TraceWriter(db) as writer:
+        writer.start_run(RunContext(tid, tid, "dev", "s", "t", "v"))
+        writer.record_decision(tid, cid, "repo.app.read", True, "allowed")
+        with pytest.raises(RuntimeError, match="already open"):
+            TraceWriter(db)
+    with TraceWriter(db):
+        pass
+    with TraceReader(db) as reader:
+        assert reader.list_calls(tid)[0]["status"] == "interrupted"

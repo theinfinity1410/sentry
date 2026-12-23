@@ -2,12 +2,12 @@
 from pathlib import Path
 from uuid import uuid4
 
-from sentry.core.trace import Journal, TraceReader, TraceWriter
+from sentry.core.trace import TraceReader, TraceWriter
 from sentry.runtime.contracts import RunContext
 
 path = Path("sessions.duckdb")
 with TraceWriter(path) as writer:
-    journal = Journal(writer)
+    journal = writer
     for profile in ("developer", "assistant"):
         trace_id, call_id = uuid4(), uuid4()
         journal.start_run(RunContext(trace_id, trace_id, profile, "session-1", "task-1", "policy-1"))

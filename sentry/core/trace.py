@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import threading
 from datetime import UTC, datetime
 import re
 from collections.abc import Iterator
@@ -74,6 +75,10 @@ _EVENT_TYPE_ADAPTER: TypeAdapter[Event] = TypeAdapter(Event)
 # ---------------------------------------------------------------------------
 
 
+_WRITERS: set[Path] = set()
+_WRITER_LOCK = threading.Lock()
+
+
 class TraceWriter:
     """Append-only writer for the Sentry trace log.
 
@@ -98,7 +103,18 @@ class TraceWriter:
         self.rotate_after_bytes = rotate_after_bytes
         self.trusted_deterministic_fixture = trusted_deterministic_fixture
         self._con: duckdb.DuckDBPyConnection | None = None
-        self._open()
+        self._key = self.db_path.resolve()
+        self._registered = False
+        with _WRITER_LOCK:
+            if self._key in _WRITERS:
+                raise RuntimeError("A writer is already open for this database")
+            _WRITERS.add(self._key)
+            self._registered = True
+        try:
+            self._open()
+        except BaseException:
+            self.close()
+            raise
 
     # ----- lifecycle -----
 
@@ -110,6 +126,7 @@ class TraceWriter:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._con = duckdb.connect(str(self.db_path))
         self._con.execute(_SCHEMA_DDL)
+        self._con.execute("UPDATE calls SET status = 'interrupted', terminal_reason = 'interrupted', end_ts = ? WHERE status IS NULL", [_now()])
         self._con.execute("UPDATE runs SET status = 'interrupted', end_ts = ? WHERE status = 'running'", [_now()])
 
     def _maybe_rotate(self) -> None:
@@ -139,6 +156,11 @@ class TraceWriter:
             self._con.close()
             self._con = None
 
+        if getattr(self, "_registered", False):
+            with _WRITER_LOCK:
+                _WRITERS.discard(self._key)
+                self._registered = False
+
     def __enter__(self) -> TraceWriter:
         return self
 
@@ -150,6 +172,33 @@ class TraceWriter:
             self.close()
         except Exception:
             pass
+
+    def start_run(self, context: Any) -> None:
+        self.connection.execute(
+            "INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, NULL)",
+            [str(context.trace_id), str(context.root_id), str(context.parent_id) if context.parent_id else None,
+             context.session_id, context.profile, context.task_id, context.policy_revision, _now()])
+
+    def finish_run(self, trace_id: UUID, status: str) -> None:
+        if status not in {"completed", "failed", "cancelled", "interrupted"}:
+            raise ValueError("invalid terminal run status")
+        result = self.connection.execute("UPDATE runs SET status = ?, end_ts = ? WHERE trace_id = ? AND status = 'running' RETURNING trace_id", [status, _now(), str(trace_id)]).fetchone()
+        if not result:
+            raise ValueError("run missing or already finished")
+
+    def record_decision(self, trace_id: UUID, call_id: UUID, tool: str, allowed: bool, reason: str) -> None:
+        con = self.connection
+        if not con.execute("SELECT 1 FROM runs WHERE trace_id = ? AND status = 'running'", [str(trace_id)]).fetchone():
+            raise ValueError("run missing or already finished")
+        con.execute("INSERT INTO calls SELECT ?, ?, COALESCE(MAX(decision_order), -1) + 1, ?, ?, ?, ?, NULL, NULL, NULL FROM calls WHERE trace_id = ?", [str(trace_id), str(call_id), _safe_code(tool), allowed, _safe_code(reason), _now(), str(trace_id)])
+
+    def finish_call(self, trace_id: UUID, call_id: UUID, status: str, reason: str) -> None:
+        if status not in {"ok", "denied", "invalid", "timeout", "cancelled", "error", "unknown"}:
+            raise ValueError("invalid call status")
+        result = self.connection.execute("UPDATE calls SET status = ?, terminal_reason = ?, end_ts = ? WHERE trace_id = ? AND call_id = ? AND status IS NULL RETURNING call_id", [status, _safe_code(reason), _now(), str(trace_id), str(call_id)]).fetchone()
+        if not result:
+            raise ValueError("call missing or already finished")
+
 
     # ----- writes -----
 
@@ -423,40 +472,6 @@ def _now() -> str:
 def _safe_code(value: str) -> str:
     # Only bounded machine codes are permitted in decision metadata.
     return value if re.fullmatch(r"[a-z][a-z0-9_.-]{0,63}", value) else "omitted"
-
-
-class Journal:
-    """Run and decision metadata, backed by the writer's single connection.
-
-    Context labels are trusted opaque identifiers, never task text. Plugins run
-    with operator privileges; session IDs are grouping labels, not credentials.
-    """
-    def __init__(self, writer: TraceWriter) -> None:
-        self.writer = writer
-
-    def start_run(self, context: Any) -> None:
-        self.writer.connection.execute(
-            "INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, NULL)",
-            [str(context.trace_id), str(context.root_id), str(context.parent_id) if context.parent_id else None,
-             context.session_id, context.profile, context.task_id, context.policy_revision, _now()])
-
-    def finish_run(self, trace_id: UUID, status: str) -> None:
-        if status not in {"completed", "failed", "cancelled", "interrupted"}:
-            raise ValueError("invalid terminal run status")
-        result = self.writer.connection.execute("UPDATE runs SET status = ?, end_ts = ? WHERE trace_id = ? AND status = 'running' RETURNING trace_id", [status, _now(), str(trace_id)]).fetchone()
-        if not result:
-            raise ValueError("run missing or already finished")
-
-    def record_decision(self, trace_id: UUID, call_id: UUID, tool: str, allowed: bool, reason: str) -> None:
-        con = self.writer.connection
-        con.execute("INSERT INTO calls SELECT ?, ?, COALESCE(MAX(decision_order), -1) + 1, ?, ?, ?, ?, NULL, NULL, NULL FROM calls WHERE trace_id = ?", [str(trace_id), str(call_id), _safe_code(tool), allowed, _safe_code(reason), _now(), str(trace_id)])
-
-    def finish_call(self, trace_id: UUID, call_id: UUID, status: str, reason: str) -> None:
-        if status not in {"ok", "denied", "invalid", "timeout", "cancelled", "error", "unknown"}:
-            raise ValueError("invalid call status")
-        result = self.writer.connection.execute("UPDATE calls SET status = ?, terminal_reason = ?, end_ts = ? WHERE trace_id = ? AND call_id = ? AND status IS NULL RETURNING call_id", [status, _safe_code(reason), _now(), str(trace_id), str(call_id)]).fetchone()
-        if not result:
-            raise ValueError("call missing or already finished")
 
 
 _SCHEMA_DDL = """
