@@ -86,7 +86,10 @@ def approved_arguments(hooks: Any, call: ToolCall, decision: HookDecision) -> di
 def safe_event(event: Any) -> Any:
     """Remove untrusted payloads before crossing the persistence boundary."""
     if isinstance(event, ToolCall):
-        return event.model_copy(update={"args": {"omitted": True}, "args_hash": ""})
+        from sentry.core.events import canonical_args_hash
+
+        omitted = {"omitted": True}
+        return event.model_copy(update={"args": omitted, "args_hash": canonical_args_hash(omitted)})
     if isinstance(event, ToolResult):
         return event.model_copy(update={"result": "[omitted]", "error": "[omitted]" if event.error else None})
     from sentry.core.events import ModelMessage
