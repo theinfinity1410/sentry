@@ -5,6 +5,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+import re
+
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
@@ -33,7 +35,7 @@ _UniqueKeyLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
 
 
 class _StrictModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
 
 class RepositorySettings(_StrictModel):
@@ -46,7 +48,7 @@ class RepositorySettings(_StrictModel):
     def parse_root(cls, value: Any) -> Any:
         if value is None or isinstance(value, Path):
             return value
-        if isinstance(value, str):
+        if isinstance(value, str) and value.strip() and "\x00" not in value:
             return Path(value)
         raise ValueError("root must be a path string")
 
@@ -95,8 +97,8 @@ class RuntimeConfig(_StrictModel):
         if not self.profiles:
             raise ValueError("at least one profile is required")
         for name, repo in self.repositories.items():
-            if not name:
-                raise ValueError("repository names must be non-empty")
+            if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+                raise ValueError("invalid repository name")
             if repo.kind == "local" and repo.root is None:
                 raise ValueError(f"local repository {name!r} requires root")
             if repo.kind != "local" and repo.root is not None:
@@ -108,6 +110,8 @@ class RuntimeConfig(_StrictModel):
                 if repo_name not in self.repositories:
                     raise ValueError(f"profile {name!r} references unknown repository {repo_name!r}")
             for tool_id in [*profile.allow, *profile.tool_limits]:
+                if not re.fullmatch(r"repo\.[A-Za-z0-9_-]+\.(list|read|search)", tool_id):
+                    raise ValueError("unsupported Phase 1 repository grant")
                 if tool_id.startswith("repo."):
                     parts = tool_id.split(".")
                     if len(parts) < 3 or parts[1] not in self.repositories:

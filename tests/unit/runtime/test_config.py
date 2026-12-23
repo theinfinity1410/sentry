@@ -47,3 +47,14 @@ def test_profiles_can_share_repository_with_distinct_authority(tmp_path: Path) -
     config = load_config(path)
     assert config.profiles["dev"].allow != config.profiles["assistant"].allow
     assert config.profiles["assistant"].read_paths == {"app": ["notes/**"]}
+
+@pytest.mark.parametrize("grant", ["repo.app.write", "repo.app.read.more", "bogus"])
+def test_unknown_operation_is_rejected(tmp_path, grant):
+    path = tmp_path / "runtime.yaml"
+    path.write_text(
+        "version: 1\nrepositories: {app: {kind: local, root: .}}\n"
+        f"profiles: {{dev: {{allow: [{grant}], max_calls: 1}}}}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="unsupported"):
+        load_config(path)
