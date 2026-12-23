@@ -18,6 +18,8 @@ Implements :class:`sentry.adapters.base.RuntimeHooks`:
 from __future__ import annotations
 
 from collections import defaultdict
+from copy import deepcopy
+from threading import RLock
 from collections.abc import Iterable
 from typing import Any
 
@@ -49,8 +51,11 @@ class PolicyGate:
         policy" counts in the report.
     """
 
-    def __init__(self, policy: Policy, *, clock: Any | None = None) -> None:
+    def __init__(self, policy: Policy, *, clock: Any | None = None, scope=None, rewrite=None) -> None:
         self.policy = policy
+        self._scope = scope
+        self._rewrite = rewrite
+        self._lock = RLock()
         self._clock = clock
         self._call_counts: dict[tuple[str, str], int] = defaultdict(int)
         self._audit: list[dict[str, Any]] = []
@@ -58,69 +63,53 @@ class PolicyGate:
     # ----- RuntimeHooks -----
 
     def on_tool_call(self, call: ToolCall) -> HookDecision:
-        """Run policy checks and return a single decision.
-
-        Evaluation order (first FAIL wins):
-            1. Tool membership in ``allowed_tools``.
-            2. Per-tool ``json_schema`` validation (if installed).
-            3. Per-tool ``max_calls`` enforcement.
-            4. Global ``max_calls_per_trace``.
-            5. Egress regex scan against stringified arg values.
-        """
-        # 1. membership
+        """Validate before reserving an attempt, including any replacement."""
         if not self.policy.allowed_tools:
             return self._deny(call, reason="policy: allowed_tools is empty (default deny all)")
         if call.tool not in self.policy.allowed_tools:
-            return self._deny(
-                call,
-                reason=f"policy: tool {call.tool!r} is not in allowed_tools",
-            )
-
-        # 2. per-tool JSON schema (lazy — only present when installed).
-        per_tool = self._per_tool(call.tool)
-        if per_tool is not None and per_tool.json_schema:
-            try:
-                import json
-
-                import jsonschema
-
-                schema = per_tool.json_schema if isinstance(per_tool.json_schema, dict) else json.loads(per_tool.json_schema)
-                jsonschema.validate(instance=call.args, schema=schema)
-            except ImportError:  # pragma: no cover — jsonschema is optional
-                pass
-            except Exception as exc:
-                return self._deny(
-                    call,
-                    reason="policy: argument schema mismatch",
-                )
-
-        # 3. + 4. call counts
-        key = (str(call.trace_id), call.tool)
-        self._call_counts[key] += 1
-        if per_tool is not None and per_tool.max_calls is not None and self._call_counts[key] > per_tool.max_calls:
-            return self._deny(
-                call,
-                reason=f"policy: tool {call.tool!r} exceeded max_calls={per_tool.max_calls}",
-            )
-        if sum(count for (trace, _), count in self._call_counts.items() if trace == str(call.trace_id)) > self.policy.max_calls_per_trace:
-            return self._deny(
-                call,
-                reason=f"policy: trace exceeded max_calls_per_trace={self.policy.max_calls_per_trace}",
-            )
-
-        # 5. egress scan
+            return self._deny(call, reason="policy: tool not in allowed_tools")
+        if not self._valid(call, call.args):
+            return self._deny(call, reason="policy: argument schema mismatch or scope denied")
         hit = self._scan_egress(call.args)
+        replacement = None
         if hit is not None:
-            if hit.severity == "deny":
-                return self._deny(
-                    call,
-                    reason=f"policy: egress detector {hit.name!r} hit in args",
-                )
-            if hit.severity == "rewrite":
+            if hit.severity != "rewrite":
+                return self._deny(call, reason=f"policy: egress detector {hit.name!r} hit in args")
+            try:
+                replacement = self._rewrite(call.tool, deepcopy(call.args))
+                if not self.validate_rewrite(call, replacement):
+                    raise ValueError()
+            except Exception:
                 return self._deny(call, reason="policy: rewrite requires a safe replacement")
 
-        # Pass: emit a stable allow with the recomputed args hash.
-        return self._allow(call, reason="policy: allowed")
+        key = (str(call.trace_id), call.tool)
+        rule = self._per_tool(call.tool)
+        with self._lock:
+            if rule and rule.max_calls is not None and self._call_counts[key] >= rule.max_calls:
+                return self._deny(call, reason=f"policy: exceeded max_calls={rule.max_calls}")
+            total = sum(n for (trace, _), n in self._call_counts.items() if trace == key[0])
+            if total >= self.policy.max_calls_per_trace:
+                return self._deny(call, reason="policy: exceeded max_calls_per_trace")
+            self._call_counts[key] += 1
+        return self._allow(call, reason="policy: allowed", rewrite_args=replacement)
+
+    def _valid(self, call, args):
+        try:
+            if not isinstance(args, dict) or "_redacted_by" in args:
+                return False
+            rule = self._per_tool(call.tool)
+            if rule and rule.json_schema:
+                import json
+                import jsonschema
+
+                jsonschema.validate(args, json.loads(rule.json_schema))
+            return self._scope is None or self._scope(call.tool, deepcopy(args)) is True
+        except Exception:
+            return False
+
+    def validate_rewrite(self, call, args):
+        return (call.tool in self.policy.allowed_tools and args != call.args
+                and self._valid(call, args) and self._scan_egress(args) is None)
 
     def on_tool_result(self, call: ToolCall, result: ToolResult) -> None:
         return None  # Phase 3 verifier + Phase 4 classifier attach here.

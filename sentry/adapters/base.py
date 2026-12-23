@@ -66,7 +66,7 @@ def approved_arguments(hooks: Any, call: ToolCall, decision: HookDecision) -> di
     if not decision.allow:
         return None
     args = deepcopy(decision.rewrite_args if decision.rewrite_args is not None else call.args)
-    if not isinstance(args, dict):
+    if not isinstance(args, dict) or "_redacted_by" in args:
         return None
     expected = decision.extra.get("args_hash")
     try:
@@ -76,7 +76,7 @@ def approved_arguments(hooks: Any, call: ToolCall, decision: HookDecision) -> di
             if args == call.args or "_redacted_by" in args:
                 return None
             validator = getattr(hooks, "validate_rewrite", None)
-            if validator is None or not validator(call, deepcopy(args)):
+            if validator is None or validator(call, deepcopy(args)) is not True:
                 return None
     except Exception:
         return None

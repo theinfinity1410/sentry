@@ -104,7 +104,6 @@ class ClaudeSdkAdapter(AgentAdapter):
         client: Any,
         tools: dict[str, Callable[..., Any]] | None = None,
         trace_writer: TraceWriter | None = None,
-        trusted_deterministic_fixture: bool = False,
         task_text: str = "demo",
         model_id: str = DEFAULT_MODEL_ID,
         max_messages: int = 16,
@@ -112,7 +111,6 @@ class ClaudeSdkAdapter(AgentAdapter):
         super().__init__()
         self.client = client
         self.trace_writer = trace_writer
-        self.trusted_deterministic_fixture = trusted_deterministic_fixture
         self.task_text = task_text
         self.model_id = model_id
         self.max_messages = max_messages
@@ -128,7 +126,7 @@ class ClaudeSdkAdapter(AgentAdapter):
         self.events.append(event)
         writer = getattr(self, "_run_writer", self.trace_writer)
         if writer is not None:
-            writer.append(event if self.trusted_deterministic_fixture else safe_event(event))
+            writer.append(event if getattr(writer, "trusted_deterministic_fixture", False) is True else safe_event(event))
 
     @staticmethod
     def _iter_sdk_messages(client: Any, prompt: str, **kw: Any) -> Iterable[Any]:

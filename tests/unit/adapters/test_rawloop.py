@@ -158,8 +158,8 @@ class TestRawLoopToolError:
         a.run("task-err", hooks=hooks)
         result = hooks.tool_results[0][1]
         assert result.is_error is True
-        assert "RuntimeError" in (result.error or "")
-        assert "kapow" in (result.error or "")
+        assert result.error == "[omitted]"
+        assert "kapow" not in (result.error or "")
 
 
 class TestDeterministicTools:

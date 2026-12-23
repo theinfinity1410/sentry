@@ -101,13 +101,11 @@ class RawLoopAdapter(AgentAdapter):
         *,
         tools: dict[str, Callable[..., Any]] | None = None,
         trace_writer: TraceWriter | None = None,
-        trusted_deterministic_fixture: bool = False,
         echo_model: EchoModel | None = None,
         task_text: str = "demo",
     ) -> None:
         super().__init__()
         self.trace_writer = trace_writer
-        self.trusted_deterministic_fixture = trusted_deterministic_fixture
         self.echo_model = echo_model or EchoModel()
         self.task_text = task_text
         self.events: list[ModelMessage | ToolCall | ToolResult | Verdict] = []
@@ -120,7 +118,7 @@ class RawLoopAdapter(AgentAdapter):
         self.events.append(event)
         writer = getattr(self, "_run_writer", self.trace_writer)
         if writer is not None:
-            writer.append(event if self.trusted_deterministic_fixture else safe_event(event))
+            writer.append(event if getattr(writer, "trusted_deterministic_fixture", False) is True else safe_event(event))
 
     def run(
         self,
