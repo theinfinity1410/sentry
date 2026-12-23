@@ -56,7 +56,7 @@ def test_invalid_uri(uri):
 @pytest.mark.asyncio
 async def test_gateway_resource_wiring(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from mcp import types
+    types = pytest.importorskip("mcp.types")
     import sentry.mcp.client as client_module
     from sentry.mcp.server import gateway
     from sentry.runtime.config import ProfileSettings, RuntimeConfig
@@ -102,7 +102,7 @@ def test_config_rejects_unknown_upstream_and_invalid_scope(tmp_path):
 
 @pytest.mark.asyncio
 async def test_gateway_isolates_startup_and_listing_failures(tmp_path, monkeypatch):
-    from mcp import types
+    types = pytest.importorskip("mcp.types")
     import sentry.mcp.client as client_module
     from sentry.mcp.server import gateway
     from sentry.runtime.config import ProfileSettings, RuntimeConfig, StdioSettings
@@ -152,7 +152,7 @@ async def test_gateway_isolates_startup_and_listing_failures(tmp_path, monkeypat
 @pytest.mark.asyncio
 async def test_http_sdk_resource_shapes():
     from types import SimpleNamespace
-    from mcp import types
+    types = pytest.importorskip("mcp.types")
     from pydantic import AnyUrl
     from sentry.mcp.http import HttpClient
 
