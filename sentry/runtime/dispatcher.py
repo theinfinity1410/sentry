@@ -20,6 +20,7 @@ class Dispatcher:
     def __init__(self, context, profile, tools, journal, *, timeout=10.0):
         self.context, self.profile, self.journal, self.timeout = context, profile, journal, timeout
         self._tools = {}
+        self._grants = copy.deepcopy(profile)
         for tool in tools:
             if not re.fullmatch(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+", tool.id) or tool.id in self._tools:
                 raise ValueError("invalid or duplicate tool ID")
@@ -46,7 +47,7 @@ class Dispatcher:
         tool = None
         if known:
             tool, schema = self._tools[tool_id]
-            if tool_id not in self.profile.allow:
+            if tool_id not in self._grants.allow:
                 reason = "not_allowed"
             elif tool.effect != "read":
                 reason = "write_forbidden"
@@ -61,9 +62,9 @@ class Dispatcher:
                     elif tool.authorize is not None and tool.authorize(copy.deepcopy(args)) is not True:
                         reason = "authorization_denied"
                     else:
-                        reason = self._budget.reserve(tool_id, self.profile.max_calls,
-                            getattr(self.profile, "tool_limits", {}).get(tool_id),
-                            getattr(self.profile, "max_cost", None), tool.max_cost)
+                        reason = self._budget.reserve(tool_id, self._grants.max_calls,
+                            getattr(self._grants, "tool_limits", {}).get(tool_id),
+                            getattr(self._grants, "max_cost", None), tool.max_cost)
                         if reason is None:
                             status, reason = "ok", "allowed"
                 except jsonschema.ValidationError:
@@ -98,18 +99,19 @@ class Dispatcher:
             except asyncio.CancelledError:
                 status, reason = "cancelled", "cancelled"
             except Exception:
+                content = None
                 status, reason = "error", "tool_error"
         try:
             self.journal.finish_call(self.context.trace_id, call_id, status, reason)
         except Exception:
             return Result(call_id, "error", "storage_failure")
-        return Result(call_id, status, reason, content)
+        return Result(call_id, status, reason, content, retryable=status == "timeout")
 
     def _scope(self, tool_id, args):
         parts = tool_id.split(".")
         if len(parts) < 3 or parts[0] != "repo":
             return True
-        paths = getattr(self.profile, "read_paths", {}).get(parts[1])
+        paths = getattr(self._grants, "read_paths", {}).get(parts[1])
         path = args.get("path", ".")
         if not isinstance(path, str) or "\\" in path or path.startswith("/") or re.match(r"^[A-Za-z]:", path):
             return False

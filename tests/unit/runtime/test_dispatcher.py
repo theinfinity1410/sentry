@@ -25,7 +25,7 @@ class Journal:
 def setup(tools, **kwargs):
     trace = uuid4()
     context = RunContext(trace, kwargs.pop("root", trace), "p", "s", "t", "v")
-    profile = SimpleNamespace(allow=[t.id for t in tools], read_paths={}, max_calls=kwargs.pop("max_calls", 5), tool_limits={}, max_cost=kwargs.pop("max_cost", None))
+    profile = SimpleNamespace(allow=[t.id for t in tools], read_paths=kwargs.pop("read_paths", {}), max_calls=kwargs.pop("max_calls", 5), tool_limits={}, max_cost=kwargs.pop("max_cost", None))
     journal = Journal()
     return Dispatcher(context, profile, tools, journal, **kwargs), journal
 
@@ -83,8 +83,8 @@ async def test_cost_scope_and_write_fail_closed():
     assert (await d.invoke("test.echo", {"x": 1})).reason == "unknown_cost"
     d.close()
     t = Tool("repo.app.read", {"type": "object"}, lambda path: path)
-    d, _ = setup([t])
-    d.profile.read_paths = {"app": ["notes/**"]}
+    d, _ = setup([t], read_paths={"app": ["notes/**"]})
+    d.profile.read_paths.clear()
     assert (await d.invoke(t.id, {"path": "../secret"})).reason == "scope_denied"
     assert (await d.invoke(t.id, {"path": "src/a"})).reason == "scope_denied"
     assert (await d.invoke(t.id, {"path": "notes/a"})).status == "ok"
@@ -107,3 +107,26 @@ async def test_root_accounting_and_isolation():
     assert (await sibling.invoke(t.id, {"x": 4})).reason == "call_limit"
     sibling.close()
     other.close()
+
+
+@pytest.mark.asyncio
+async def test_different_tools_compete_for_one_attempt_and_snapshot_schemas():
+    seen = []
+    schema = {"type": "object", "additionalProperties": False}
+    tools = [Tool(name, schema, lambda: seen.append(True)) for name in ("app.a", "app.b")]
+    d, journal = setup(tools, max_calls=1)
+    schema["additionalProperties"] = True
+    assert (await d.invoke("app.a", {"surprise": 1})).status == "invalid"
+    results = await asyncio.gather(*(d.invoke(t.id, {}) for t in tools))
+    assert sorted(r.status for r in results) == ["denied", "ok"]
+    assert seen == [True]
+    assert len(journal.decisions) == len(journal.terminals) == 3
+    d.close()
+
+
+@pytest.mark.asyncio
+async def test_invalid_result_is_never_returned():
+    d, _ = setup([tool(lambda x: {"bad": object()})])
+    result = await d.invoke("test.echo", {"x": 1})
+    assert result.status == "error" and result.content is None
+    d.close()
