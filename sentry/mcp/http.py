@@ -126,7 +126,9 @@ class HttpClient:
             if self._session is None or self._invalid:
                 raise RuntimeError("upstream unavailable")
             async with asyncio.timeout(self.settings.timeout):
-                result = await self._session.read_resource(uri)
+                from pydantic import AnyUrl
+
+                result = await self._session.read_resource(AnyUrl(uri))
             return result.model_dump(by_alias=True, exclude_none=True, mode="json")
 
     async def discover(self):

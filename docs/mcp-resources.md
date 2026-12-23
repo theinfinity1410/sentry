@@ -16,3 +16,7 @@ scope logic and gateway wiring; no live provider has been verified. Treat upstre
 servers and their credentials as trusted operator configuration. Disable resource
 access by removing the profile's `resource_uris` entries and restarting the gateway.
 
+
+Unavailable upstreams are omitted from discovery without exposing their errors;
+other configured upstreams remain available. The combined listing is bounded and
+may omit later entries when its limit is reached.

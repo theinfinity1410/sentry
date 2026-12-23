@@ -127,7 +127,7 @@ async def gateway(config, profile, journal, session_id):
     status = "failed"
     try:
         async with AsyncExitStack() as stack:
-            from sentry.mcp.resources import Resources, public_uri
+            from sentry.mcp.resources import MAX_BYTES, MAX_RESOURCES, Resources, public_uri
 
             tools = RepositoryRegistry().tools(config, grants)
             resource_managers = {}
@@ -146,7 +146,11 @@ async def gateway(config, profile, journal, session_id):
                     from sentry.mcp.client import StdioClient
 
                     client = StdioClient(settings)
-                client = await stack.enter_async_context(client)
+                try:
+                    client = await stack.enter_async_context(client)
+                except Exception:
+                    # An unavailable provider must not hide other providers.
+                    continue
                 if resource_scope:
                     manager = Resources(client, upstream, resource_scope)
                     resource_managers[upstream] = manager
@@ -155,7 +159,12 @@ async def gateway(config, profile, journal, session_id):
                         {"type": "object", "properties": {"uri": {"type": "string"}}, "required": ["uri"], "additionalProperties": False},
                         manager.read, authorize=lambda args, manager=manager: args["uri"] in manager.allowed,
                     ))
-                discovered = await client.discover() if requested else {}
+                try:
+                    discovered = await client.discover() if requested else {}
+                except Exception:
+                    resource_managers.pop(upstream, None)
+                    resource_tools = [tool for tool in resource_tools if tool.id != f"resource.{upstream}.read"]
+                    continue
                 for name, schema in discovered.items():
                     if name not in requested:
                         continue
@@ -198,9 +207,21 @@ async def gateway(config, profile, journal, session_id):
             @server.list_resources()
             async def list_resources():
                 resources = []
+                total = 0
                 for upstream, manager in resource_managers.items():
-                    for uri, item in (await manager.list()).items():
-                        resources.append(types.Resource(uri=public_uri(upstream, uri), name=item["name"]))
+                    try:
+                        catalog = await manager.list()
+                        candidates = [types.Resource(uri=public_uri(upstream, uri), name=item["name"])
+                                      for uri, item in catalog.items()]
+                    except Exception:
+                        # Do not expose provider errors or suppress healthy providers.
+                        continue
+                    for resource in candidates:
+                        size = len(resource.model_dump_json(by_alias=True, exclude_none=True).encode("utf-8"))
+                        if len(resources) >= MAX_RESOURCES or total + size > MAX_BYTES:
+                            return resources
+                        resources.append(resource)
+                        total += size
                 return resources
 
             @server.read_resource()
