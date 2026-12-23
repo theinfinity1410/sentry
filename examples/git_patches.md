@@ -1,0 +1,9 @@
+﻿# Guarded Git patches (T5)
+
+This experimental connector depends on the T4 `sentry.approvals` package. The host must supply trusted actor and profile identities, the current policy revision, and an `authorize(path)` callback that reads current grants. Writes are opt-in and approval cannot grant access. See `examples/git_patches.py` for the API.
+
+`preview` accepts replacement UTF-8 contents for existing regular files and creates a bounded unified diff against the current HEAD and working-tree contents. It rejects links, hard links, binary data, additions, deletes, and oversized content. Dirty unrelated files are allowed. The approval request binds the exact diff and its SHA-256 digest to the actor, profile, target, HEAD, policy revision and expiry. `apply` validates the request, checks all paths and current grants under a repository lock, consumes approval once, and checks each target again before replacing it.
+
+Writes require POSIX directory-relative operations with no-follow support. Windows currently fails closed. The lock coordinates this connector's writers under the runtime's trusted single-operator model; arbitrary processes with filesystem access are not sandboxed and must not mutate the checkout concurrently. The connector does not run shell commands or execute patch content.
+
+Records are stored under `<git-dir>/sentry-patches`. A `pending` or `uncertain` record means the operation may have been interrupted. Stop other writers, inspect every listed path and compare it with the reviewed diff and repository state, then reconcile manually. After reconciliation, retain the record and change its outcome to a descriptive terminal value (for example `reconciled`); remove a stale `write.lock` only after confirming no writer is active. Never replay the old approval or automatically retry an interrupted operation. Unreadable records also block writes until inspected and repaired.
