@@ -92,3 +92,105 @@ def test_conflict_revocation_and_concurrent_claim(tmp_path):
     with ThreadPoolExecutor(max_workers=2) as pool:
         claims = list(pool.map(lambda _: q.claim(), range(2)))
     assert sum(c is not None for c in claims) == 1
+
+
+def test_running_cancellation_and_cross_owner(tmp_path):
+    async def scenario():
+        started = asyncio.Event()
+        stopped = asyncio.Event()
+        async def workflow(owner):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+        q = Queue(tmp_path / 'q')
+        app = API(q, {'a': 'alice', 'b': 'bob'}, {'safe': workflow}, grants={'alice': {'safe'}}, enabled=True)
+        job, _ = q.accept('alice', 'safe', 'api', 'k', 'd')
+        worker = asyncio.create_task(app.run_one())
+        await started.wait()
+        async def call(owner):
+            sent = []
+            async def receive():
+                return {'type': 'http.request', 'body': b''}
+            async def send(message):
+                sent.append(message)
+            await app({'type': 'http', 'method': 'DELETE', 'path': '/runs/' + job,
+                       'headers': [(b'authorization', ('Bearer ' + owner).encode())]}, receive, send)
+            return sent[0]['status']
+        assert await call('b') == 404
+        assert not stopped.is_set()
+        assert await call('a') == 200
+        await worker
+        assert stopped.is_set()
+        assert q.get('alice', job)['status'] == 'cancelled'
+    asyncio.run(scenario())
+
+
+def test_disabled_webhook_after_enqueue(tmp_path):
+    called = []
+    async def workflow(owner):
+        called.append(owner)
+    q = Queue(tmp_path / 'q')
+    app = API(q, {}, {'safe': workflow}, grants={'alice': {'safe'}},
+              webhooks={'source': Webhook('alice', b'secret', 'safe', True)}, enabled=True)
+    job, _ = q.accept('alice', 'safe', 'webhook:source', 'event', 'digest')
+    app.webhooks['source'] = Webhook('alice', b'secret', 'safe', False)
+    assert asyncio.run(app.run_one())
+    assert not called and q.get('alice', job)['status'] == 'failed'
+
+
+def test_auth_malformed_and_storage_failure(tmp_path):
+    import pytest
+    async def workflow(owner):
+        pass
+    q = Queue(tmp_path / 'q')
+    app = API(q, {'a': 'alice'}, {'safe': workflow}, grants={'alice': {'safe'}}, enabled=True, max_body=10000)
+    h = [(b'authorization', b'Bearer a'), (b'idempotency-key', b'k')]
+    assert request(app, 'GET', '/runs')[0] == 401
+    assert request(app, 'POST', '/runs', b'[' * 1500 + b']' * 1500, h)[0] == 400
+    assert request(app, 'POST', '/runs', b'{bad', h)[0] == 400
+    assert request(app, 'POST', '/runs', b'{}', h + [(b'idempotency-key', b'x')])[0] == 400
+    def fail(*args):
+        raise OSError('secret storage details')
+    q.accept = fail
+    with pytest.raises(OSError):
+        request(app, 'POST', '/runs', b'{"workflow":"safe"}', h)
+
+
+def test_cancelled_status_survives_suppressed_cancellation(tmp_path):
+    async def scenario():
+        started = asyncio.Event()
+        async def workflow(owner):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                pass
+        q = Queue(tmp_path / 'q')
+        app = API(q, {'a': 'alice'}, {'safe': workflow}, grants={'alice': {'safe'}}, enabled=True)
+        job, _ = q.accept('alice', 'safe', 'api', 'k', 'd')
+        worker = asyncio.create_task(app.run_one())
+        await started.wait()
+        assert q.cancel('alice', job)
+        app.running[job].cancel()
+        await worker
+        assert q.get('alice', job)['status'] == 'cancelled'
+    asyncio.run(scenario())
+
+
+def test_webhook_storage_failure_never_acknowledges(tmp_path):
+    import pytest
+    async def workflow(owner):
+        pass
+    q = Queue(tmp_path / 'q')
+    app = API(q, {}, {'safe': workflow}, grants={'alice': {'safe'}},
+              webhooks={'source': Webhook('alice', b'secret', 'safe', True)}, enabled=True, clock=lambda: 1000)
+    body = b'event'
+    sig = hmac.new(b'secret', b'1000.id.' + body, hashlib.sha256).hexdigest().encode()
+    h = [(b'x-sentry-timestamp', b'1000'), (b'x-sentry-event-id', b'id'), (b'x-sentry-signature', sig)]
+    def fail(*args):
+        raise OSError('storage unavailable')
+    q.accept = fail
+    with pytest.raises(OSError):
+        request(app, 'POST', '/webhooks/source', body, h)

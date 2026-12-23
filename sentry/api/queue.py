@@ -48,13 +48,13 @@ class Queue:
 
     def cancel(self, owner, job):
         with self._connect() as db:
-            return bool(db.execute("UPDATE jobs SET status='cancelled' WHERE owner=? AND id=? AND status='queued'",
+            return bool(db.execute("UPDATE jobs SET status='cancelled' WHERE owner=? AND id=? AND status IN ('queued', 'running')",
                                    (owner, job)).rowcount)
 
     def claim(self):
         with self._connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            row = db.execute("SELECT id, owner, workflow FROM jobs WHERE status='queued' ORDER BY created, id LIMIT 1").fetchone()
+            row = db.execute("SELECT id, owner, workflow, source FROM jobs WHERE status='queued' ORDER BY created, id LIMIT 1").fetchone()
             if row:
                 db.execute("UPDATE jobs SET status='running' WHERE id=?", (row[0],))
             return row

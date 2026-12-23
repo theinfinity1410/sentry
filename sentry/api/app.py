@@ -27,6 +27,7 @@ class API:
         self.enabled, self.max_body, self.rate_limit = enabled, max_body, rate_limit
         self.window, self.freshness, self.clock = window, freshness, clock
         self.rates = defaultdict(deque)
+        self.running = {}
         if any(not token or not owner for token, owner in self.tokens.items()):
             raise ValueError('empty credential or owner')
         if any(not w.secret or not w.owner or w.workflow not in self.workflows or w.workflow not in self.grants.get(w.owner, ()) for w in self.webhooks.values()):
@@ -110,7 +111,7 @@ class API:
                 workflow = payload['workflow']
                 if not isinstance(workflow, str) or workflow not in self.workflows or workflow not in self.grants.get(owner, ()):
                     raise ValueError
-            except (KeyError, UnicodeError, ValueError, TypeError):
+            except (KeyError, UnicodeError, ValueError, TypeError, RecursionError):
                 return 400, {'error': 'invalid request'}
             digest = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
             try:
@@ -129,6 +130,9 @@ class API:
                 return 200, job
             if method == 'DELETE':
                 if self.queue.cancel(owner, parts[1]):
+                    task = self.running.get(parts[1])
+                    if task is not None:
+                        task.cancel()
                     return 200, {'status': 'cancelled'}
                 return 409, {'error': 'cannot cancel'}
         return 404, {'error': 'not found'}
@@ -138,14 +142,24 @@ class API:
         job = self.queue.claim()
         if not job:
             return False
-        job_id, owner, workflow = job
+        job_id, owner, workflow, source = job
         try:
             if workflow not in self.grants.get(owner, ()):
                 raise PermissionError('workflow revoked')
-            await self.workflows[workflow](owner)
+            if source.startswith('webhook:'):
+                hook = self.webhooks.get(source[len('webhook:'):])
+                if not hook or not hook.enabled or hook.owner != owner or hook.workflow != workflow:
+                    raise PermissionError('webhook revoked')
+            task = asyncio.create_task(self.workflows[workflow](owner))
+            self.running[job_id] = task
+            try:
+                await task
+            finally:
+                self.running.pop(job_id, None)
         except asyncio.CancelledError:
             self.queue.finish(job_id, 'interrupted')
-            raise
+            if asyncio.current_task().cancelling():
+                raise
         except Exception:
             self.queue.finish(job_id, 'failed')
         else:
