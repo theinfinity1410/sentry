@@ -64,6 +64,7 @@ class RepositorySettings(_StrictModel):
 class ProfileSettings(_StrictModel):
     allow: list[str] = Field(default_factory=list)
     read_paths: dict[str, list[str]] = Field(default_factory=dict)
+    resource_uris: dict[str, list[str]] = Field(default_factory=dict)
     max_calls: int = Field(ge=0)
     tool_limits: dict[str, int] = Field(default_factory=dict)
     max_cost: float | None = Field(default=None, ge=0)
@@ -196,6 +197,12 @@ class RuntimeConfig(_StrictModel):
         for name, profile in self.profiles.items():
             if not name:
                 raise ValueError("profile names must be non-empty")
+            from sentry.mcp.resources import validate_uri
+            for upstream, uris in profile.resource_uris.items():
+                if upstream not in self.upstreams or not uris or len(uris) != len(set(uris)):
+                    raise ValueError("invalid resource scope")
+                for uri in uris:
+                    validate_uri(uri)
             for repo_name in profile.read_paths:
                 if repo_name not in self.repositories:
                     raise ValueError(f"profile {name!r} references unknown repository {repo_name!r}")

@@ -137,6 +137,12 @@ class StdioClient:
                 await self._close()
                 raise
 
+    async def resource_page(self, cursor):
+        return await self._request("resources/list", {"cursor": cursor} if cursor is not None else {})
+
+    async def resource_read(self, uri):
+        return await self._request("resources/read", {"uri": uri})
+
     async def discover(self) -> dict[str, dict]:
         async with self._catalog_lock:
             return await self._discover()
