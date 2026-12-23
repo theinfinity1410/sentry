@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sentry-labs"
 version = "0.2.0"
-description = "SLO-aware reliability runtime for tool-calling LLM agents"
+description = "Governed, traceable tool-calling agents with policies, approvals, and replay"
 readme = "README.md"
 requires-python = ">=3.11"
 license = {file = "LICENSE"}
@@ -28,6 +28,12 @@ autogen = ["autogen-core>=0.7,<0.8"]
 openai-agents = ["openai-agents>=0.29,<0.30"]
 bench = ["matplotlib", "numpy<2", "pyarrow<26"]
 dev = ["pytest", "pytest-asyncio", "pytest-cov", "hypothesis", "build"]
+
+[project.urls]
+Homepage = "https://sentry-landing-kappa.vercel.app/"
+Repository = "https://github.com/theinfinity1410/sentry"
+Documentation = "https://github.com/theinfinity1410/sentry#readme"
+Issues = "https://github.com/theinfinity1410/sentry/issues"
 
 [project.scripts]
 sentry-labs = "sentry.__main__:main"

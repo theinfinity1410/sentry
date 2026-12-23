@@ -1,6 +1,6 @@
 # Sentry landing page
 
-A build-free, responsive landing page for the [Sentry Python runtime](https://github.com/theinfinity1410/sentry). The trace inspector uses illustrative local data, not a live agent. The vector mark also serves as the favicon.
+A build-free, responsive landing page for the [Sentry Python runtime](https://github.com/theinfinity1410/sentry). The page covers governed tool calls, repository assistants, scheduling, experimental integrations, and installation from [PyPI](https://pypi.org/project/sentry-labs/). Keep capability claims aligned with the root README and linked compatibility guides. The trace inspector uses illustrative local data, not a live agent. The vector mark also serves as the favicon.
 
 Preview from the repository root with
 

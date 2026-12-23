@@ -137,3 +137,9 @@ dd{margin:6px 0 0 56px}
   .rail li{font-size:12px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+.section-note{color:var(--muted);font-size:18px;max-width:25em;margin-top:22px}
+.capabilities a,.scope-note a,.package p a{color:var(--pine);text-decoration:underline;text-underline-offset:3px}
+.scope-note{border-top:1px solid var(--line);padding:28px 0 38px;color:var(--muted);font-size:15px;line-height:1.7}
+.scope-note strong{color:var(--ink)}
+.package code{overflow-wrap:anywhere}

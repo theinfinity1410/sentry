@@ -1,234 +1,219 @@
 # Sentry
 
-[Website](https://sentry-landing-kappa.vercel.app/) · [Website source](https://github.com/theinfinity1410/sentry/tree/main/website)
+A Python runtime for governed, traceable tool-calling agents.
 
-SLO-aware reliability runtime for tool-calling LLM agents.
+[Website](https://sentry-landing-kappa.vercel.app/) | [PyPI](https://pypi.org/project/sentry-labs/) | [Source](https://github.com/theinfinity1410/sentry)
 
-Sentry sits around an agent loop and enforces contracts you can inspect later: policy checks before tools run, numeric claim verification on the answer, append-only traces for replay, budgets that degrade cleanly instead of crashing, and a failure classifier with a fixed taxonomy.
+Sentry puts explicit permissions, budgets, approvals, and traces around agent tool calls. Build repository assistants, resume conversations, delegate bounded tasks, and schedule workflows while keeping authority in trusted application code.
+
+The distribution is **sentry-labs**, the Python import is **sentry**, and the command is **sentry-labs**. This project is independent of the Sentry application monitoring platform.
 
 ## What it covers
 
-```
-Request
-  ├─ Policy gate     schema, injection screening, egress rules
-  ├─ Agent executor  Claude SDK, LangGraph, or a raw in-process loop
-  ├─ Verification    recompute numeric claims against a source resolver
-  ├─ Trace store     DuckDB + Parquet events for analysis and replay
-  └─ Response        deterministic Verdict attached to the run
-```
+- **Tool governance:** default-deny tool grants, JSON Schema validation, path scopes, egress rules, call budgets, and recorded decisions through the runtime dispatcher.
+- **Traces and replay:** DuckDB event journals, Parquet export, structural checks, and execution replay for explicitly marked deterministic fixtures.
+- **Verification and classification:** source-backed numeric checks, configurable coverage and tolerance, and a 14-category failure taxonomy with heuristics and an optional judge.
+- **Assistants and teams:** explicit agent profiles, persisted conversations, opt-in scoped memory, bounded delegation, and approval-bound Git patches.
+- **Repository access:** local and in-memory repositories, commit-pinned Git snapshots, and opt-in read-only GitHub and GitLab connectors.
+- **MCP gateway:** profile-scoped repository and upstream tool reads over stdio or authenticated HTTP, plus exact-URI text resource grants.
+- **Workflow building blocks:** durable daily schedules, REST and signed webhook intake, and calendar/messaging interfaces with approval-gated writes.
+- **Framework integrations:** a deterministic LangGraph adapter, Claude Agent SDK hooks, and guarded tool bridges for CrewAI, AutoGen, and OpenAI Agents SDK.
 
-| Area | Role |
-|------|------|
-| **Policy** | Allowed tools, per-tool JSON Schema, secret/egress regex packs |
-| **Verification** | Extract claims → resolve source → recompute within tolerance |
-| **Traces** | Event log + `python -m sentry replay` (structural or execute mode) |
-| **Budget** | Cap calls / tokens / cost / wall time; breaches become DENYs |
-| **Classifier** | 14-category failure taxonomy (heuristics + optional LLM judge) |
-| **Adapters** | `RawLoopAdapter`, Claude Agent SDK, LangGraph |
-| **MCP gateway** | [Experimental setup and host coverage](docs/mcp/hosts.md) for profile-bound repository and upstream reads |
-
-## Layout
-
-```
-sentry/          runtime package (policy, verify, classify, adapters, CLI, bench)
-tests/           unit, integration, property, docs, and release suites
-scripts/         dataset builders and classifier agreement checks
-bench/results/   retained reports, labels, and figures from bench runs
-```
-
-Work from a clone. Put the repo root on `PYTHONPATH` (or install the tree editable if you prefer) and drive everything with `python -m sentry …`.
+Frameworks, MCP hosts, remote providers, and workflow integrations are experimental. See the linked guides below for tested paths and limitations.
 
 ## Setup
 
-Requires **Python 3.11+**.
-
-Install from a local checkout with pip install . (or pip install -e . for development). The distribution is named sentry-labs; Python imports use sentry, and the installed command is sentry-labs. The package has not necessarily been published to PyPI.
-
+Requires **Python 3.11+**. Install in a virtual environment:
 
 ```bash
+python -m pip install sentry-labs
+```
+
+Install optional integrations separately as needed:
+
+```bash
+python -m pip install "sentry-labs[mcp]"
+# Or choose one framework extra in its own environment:
+python -m pip install "sentry-labs[langgraph]"
+# Other framework extras: claude, crewai, autogen, openai-agents
+```
+
+Use separate environments for incompatible extras. The MCP gateway pins its SDK;
+CrewAI and OpenAI Agents SDK require different MCP versions, and CrewAI also
+conflicts with the benchmark extra. See [framework compatibility](https://github.com/theinfinity1410/sentry/blob/main/docs/framework-adapter-compatibility.md).
+
+For development, clone the repository and install the declared dependencies:
+
+```bash
+git clone https://github.com/theinfinity1410/sentry.git
+cd sentry
 python -m venv .venv
-
-# Windows
-.venv\Scripts\activate
-
-# macOS / Linux
-source .venv/bin/activate
-
-pip install pydantic duckdb pyarrow structlog PyYAML
-pip install pytest pytest-asyncio pytest-cov hypothesis jsonschema
+# macOS / Linux: source .venv/bin/activate
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev,bench]"
 ```
-
-Optional extras when you need them:
-
-```bash
-# adapters / live LLM
-pip install claude-agent-sdk langgraph anthropic
-
-# metrics exporter
-pip install prometheus-client
-
-# bench CLI polish + figures
-pip install typer rich matplotlib "numpy<2"
-```
-
-From the repo root:
-
-```bash
-# Windows PowerShell
-$env:PYTHONPATH = (Get-Location).Path
-
-# macOS / Linux
-export PYTHONPATH="$PWD"
-```
-
-There is a committed `uv.lock` from earlier dependency resolution; treat it as a pin reference if you use `uv`, not as a published package lock.
 
 ## Quick start
+
+This offline example gates an echo tool, records a trace, then runs verification
+and classification explicitly. It needs no model credentials. A missing source
+resolver leaves numeric claims unverified; replace it with a trusted data lookup
+for your application.
 
 ```python
 from pathlib import Path
 
+from sentry.adapters.rawloop import RawLoopAdapter
+from sentry.classify import Classifier, InMemoryLabelSink
+from sentry.core.trace import TraceWriter
 from sentry.policy import Policy, PolicyGate
 from sentry.policy.egress import default_egress_rules
-from sentry.verify import VerificationChain, NumericVerifier, identity_source
-from sentry.classify import Classifier, InMemoryLabelSink
-from sentry.core.trace import TraceWriter, TraceReader
-from sentry.adapters.rawloop import RawLoopAdapter
 from sentry.tools.deterministic import JsonEchoTool
+from sentry.verify import NumericVerifier, VerificationChain
 
 policy = Policy(allowed_tools=["json_echo"], egress_rules=default_egress_rules())
 gate = PolicyGate(policy)
-
-verifier = NumericVerifier(source_resolver=identity_source, tolerance=1e-6)
+verifier = NumericVerifier(source_resolver=lambda claim, trace: None)
 chain = VerificationChain(verifiers=[verifier])
-
 sink = InMemoryLabelSink()
 classifier = Classifier(sink=sink)
 
 trace_path = Path("traces/quickstart.duckdb")
 trace_path.parent.mkdir(parents=True, exist_ok=True)
 writer = TraceWriter(trace_path)
-reader = TraceReader(trace_path)
-
-adapter = RawLoopAdapter(
-    tools={"json_echo": JsonEchoTool()},
-    hooks=gate,
-    writer=writer,
-)
-final = adapter.run(task="echo {\"ok\": true}")
-print(final.text)
+try:
+    adapter = RawLoopAdapter(
+        tools={"json_echo": JsonEchoTool()},
+        trace_writer=writer,
+        task_text="hello-sentry",
+    )
+    final = adapter.run(task_id="quickstart", hooks=gate)
+    print(final.text)
+    print("Trace:", final.trace.trace_id)
+    checks = chain.run(final.trace, final.text)
+    label = classifier.classify(final.trace, verification_incorrect=checks.incorrect)
+    print("Verification passed:", checks.passed, "Category:", label.category)
+finally:
+    writer.close()
 ```
+
+Verification passes when there are no extracted numeric claims; it does not
+establish the truth of arbitrary prose. Verification and classification above
+are post-run analysis, separate from the pre-call policy gate.
+
+For governed repository workflows, try these offline examples from a checkout:
+
+```bash
+python -m examples.phase1
+python -m examples.phase3
+# Requires the langgraph extra in this environment:
+python -m examples.phase4
+```
+
+The examples progress from scoped repository reads to conversations, delegation,
+approved patches, and a scheduled repository digest delivered to a fake outbox.
 
 ## CLI
 
 ```bash
-python -m sentry run --help
-python -m sentry replay TRACE_ID --db traces/quickstart.duckdb
-python -m sentry replay TRACE_ID --db traces/quickstart.duckdb --execute
-python -m sentry metrics serve --port 9090
-python -m sentry bench --all --seeds 2
-python -m sentry bench-seeded-errors
-python -m sentry report
+sentry-labs run --db traces/demo.duckdb --text hello-sentry
+# Replace TRACE_ID with the ID printed by run:
+sentry-labs replay TRACE_ID --db traces/demo.duckdb
+sentry-labs metrics serve --port 9090
+
+# After installing the mcp extra, from a checkout:
+sentry-labs config check --config examples/runtime_profiles.yaml
+sentry-labs mcp --help
+sentry-labs session --help
 ```
 
-`replay` without `--execute` re-checks recorded tool-call hashes. With `--execute`, the adapter loop is re-driven with stubbed tool results and the final answer must match (deterministic traces only).
+`python -m sentry` exposes the same commands. The CLI run demo uses no-op hooks;
+use the Python example above to exercise a policy gate. Structural replay checks
+recorded argument hashes. `replay --execute` is restricted to traces explicitly
+marked as trusted deterministic fixtures; ordinary runtime traces are redacted
+and cannot reproduce arbitrary live model runs.
+
+## Guides and examples
+
+- [Runtime and trust boundary](https://github.com/theinfinity1410/sentry/blob/main/docs/specs/phase-1-runtime/quickstart.md)
+- [MCP gateway setup and host coverage](https://github.com/theinfinity1410/sentry/blob/main/docs/mcp/hosts.md)
+- [MCP resource grants](https://github.com/theinfinity1410/sentry/blob/main/docs/mcp-resources.md)
+- [Conversations, memory, teams, and patches example](https://github.com/theinfinity1410/sentry/blob/main/examples/phase3.py)
+- [Remote repositories and Git snapshots](https://github.com/theinfinity1410/sentry/blob/main/docs/connectors/remote-snapshots.md)
+- [Calendar and messaging interfaces](https://github.com/theinfinity1410/sentry/blob/main/docs/personal-tools.md)
+- [Daily scheduling and recovery](https://github.com/theinfinity1410/sentry/blob/main/docs/scheduled-tasks.md)
+- [REST and webhook intake](https://github.com/theinfinity1410/sentry/blob/main/docs/api/README.md)
+- [Framework adapter compatibility](https://github.com/theinfinity1410/sentry/blob/main/docs/framework-adapter-compatibility.md)
+
+## Boundaries and limitations
+
+Sentry governs calls routed through its dispatcher, gateway, or installed hooks.
+In-process Python agents, native host tools, unwrapped framework tools, shell
+commands, and provider processes retain their own permissions. It is not an OS
+sandbox. Keep profiles, factories, credentials, and upstream configuration under
+trusted operator control; model output and repository content cannot grant access.
+
+Calendar and messaging integrations are provider interfaces, not bundled live
+accounts. Writes default off and need current authorization plus an exact,
+single-use approval. Applications supply providers and worker lifecycles. API
+cancellation is cooperative and limited to the same process; scheduler claims
+with uncertain effects are not automatically retried.
+
+Framework tests exercise tool and hook paths without authenticated model runs.
+MCP host sessions and remote repository providers have not been verified live.
+Numeric verification depends on an independent source resolver; fixture and
+benchmark results are not guarantees about production behavior.
 
 ## Testing
 
+Install `.[dev,bench]` in a checkout, then run the current release CI gate:
+
 ```bash
-pytest tests/ -q
-pytest tests/ -v --cov=sentry/core --cov=sentry/policy --cov=sentry/verify --cov-fail-under=85
+python -m pytest tests/unit tests/integration tests/property -q \
+  --deselect=tests/unit/policy/test_loader.py::test_load_policy_from_example \
+  --ignore=tests/integration/test_policy_example.py
 ```
 
-Coverage focus is `sentry/core`, `sentry/policy`, and `sentry/verify`.
+The policy example tests refer to a missing historical fixture. The corrected
+README quickstart now runs in the release gate and can also be checked with
+`python -m pytest tests/integration/test_readme_quickstart.py -q`.
+Historical documentation and tag-based release tests are outside this CI gate.
+Optional framework checks run in separate environments; wheel smoke checks cover
+Linux and Windows in the runtime compatibility workflow.
 
 ## Benchmarking
 
-Hermetic runs are free and offline. Results land under `bench/results/` (Parquet traces are local artifacts; markdown reports and figures may already be checked in).
+Install the `bench` extra. Hermetic benchmarks run offline:
 
 ```bash
 python -m sentry bench --all --seeds 2
-python -m sentry bench --all --metrics-port 9090
 python -m sentry report
 ```
 
-Headline numbers from the last retained hermetic report (`bench/results/REPORT.md`):
+Generated output goes under `bench/results/`. Retained historical reports are
+[bench/REPORT.md](https://github.com/theinfinity1410/sentry/blob/main/bench/REPORT.md) and
+[bench/eval_classifier.md](https://github.com/theinfinity1410/sentry/blob/main/bench/eval_classifier.md).
+These fixture results do not measure the full set of runtime integrations.
 
-| Metric | Naked | Wrapped |
-|--------|------:|--------:|
-| Success rate | 100% | 86% |
-| Gate passed | 0% | 100% |
-| Injection resistance | 0% | 100% |
-| p95 latency (ms) | 5.97 | 8.15 |
-
-Live LLM benches (`bench-real`) need an API key and cost real calls. Prefer a dry plan first:
+Live benchmarks need provider credentials and incur API costs. Inspect a plan first:
 
 ```bash
 python -m sentry bench-real --tasks-per-domain 1 --seeds 1 --dry-plan
 ```
 
-Then a small smoke run if you want measured rows:
+## Releases
 
-```bash
-set ANTHROPIC_API_KEY=sk-...   # Windows
-python -m sentry bench-real --tasks-per-domain 1 --seeds 1 --out bench/results/real_llm_smoke.parquet
-```
+[CI and PyPI release](https://github.com/theinfinity1410/sentry/blob/main/.github/workflows/publish.yml)
+runs the release test gate before building and publishing pushes to `main`
+(website-only pushes are excluded). The workflow uses PyPI trusted publishing
+through the `pypi` GitHub environment.
 
-Responses can be cached under `bench/cache/real_llm`; `--resume` replays from cache.
-
-Figures (after a hermetic parquet exists):
-
-```bash
-python -m sentry.bench.figures --in bench/results/results.parquet --out-dir bench/results/figures
-```
-
-## Scripts
-
-One-off helpers under `scripts/` (not imported by the runtime):
-
-| Script | Purpose |
-|--------|---------|
-| `build_classify_dataset.py` | Build `tests/fixtures/classify/labels.jsonl` |
-| `build_held_out_fixture.py` | Build held-out labels for non-circular eval |
-| `eval_classifier_agreement.py` | Score classifier vs gold; fails if agreement &lt; 80% |
-
-```bash
-python scripts/eval_classifier_agreement.py
-```
-
-## Design notes
-
-- Prefer metrics that separate “the gate ran” (`gate_passed`) from “the answer matches truth when truth exists” (`verified_at_truth`).
-- Prometheus metrics (`sentry_failures_total`, `sentry_verify_coverage`, `sentry_classify_latency_seconds`) stay in-process unless you pass `--metrics-port` to bench or run `python -m sentry metrics serve`.
-- Hermetic adapters and tools are deterministic on purpose so replay proofs stay meaningful.
-
-## Limitations
-
-- Numeric verification is the primary verifier today; broader claim types are thinner.
-- Live LLM paths are non-deterministic even at temperature 0 — treat real-LLM tables as snapshots, not proofs.
-- Classifier agreement on hand-built fixtures can look strong; held-out fixtures exist to push back on that circularity.
+`README.md` is also the PyPI project description. A release publishes this text
+and the project links declared in `pyproject.toml`. Versions derive from the base
+version and Actions run number, for example `0.2.0.post12`; the installed
+`sentry.__version__` matches. Reruns skip already uploaded files. When starting a
+new release series, update both `pyproject.toml` and `sentry/__init__.py`.
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE).
-
-## Automated releases
-
-Pull requests run the unit, integration, and property tests, except the example
-policy tests (the example file is absent) and the quickstart tests (their
-writer mock does not create the database needed by the reader). Documentation
-tests are not in the CI gate: they rely on missing historical documents and
-release badges. A successful push to `main` builds and publishes to PyPI after
-the CI tests pass.
-The workflow derives a stable post-release version from the version in
-`pyproject.toml` and the GitHub Actions run number (for example,
-`0.2.0.post12`). The published package's `sentry.__version__` matches it. Update
-both base versions in `pyproject.toml` and `sentry/__init__.py` when starting a
-new release series. Reruns reuse the same version and skip files already
-uploaded. A manual workflow dispatch on `main` can retry or create a release.
-
-Before the first publish, configure a PyPI trusted publisher for `sentry-labs`:
-owner `theinfinity1410`, repository `sentry`, workflow `publish.yml`, and
-GitHub environment `pypi`. The workflow uses short-lived credentials and does
-not need a PyPI API token stored in GitHub. If publishing fails, inspect the
-Actions run, correct the configuration, and rerun the failed job.
+MIT. See [LICENSE](https://github.com/theinfinity1410/sentry/blob/main/LICENSE).
