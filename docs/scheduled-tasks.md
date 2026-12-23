@@ -1,0 +1,9 @@
+﻿# Scheduled tasks
+
+`JobStore` persists jobs and run history in a SQLite file. Create a job with a trusted owner and profile, IANA timezone, daily local time, and an aware `after` instant. `Scheduler.poll(now, limit=100)` claims due instants atomically across workers. The application supplies current authorization and an executor; it must protect the database and supply authenticated owner identities. See `examples/scheduled_tasks.py`.
+
+Every missed instant is retained and caught up in chronological order, bounded by the poll limit. Pausing retains the backlog; resuming catches it up. Cancellation is terminal and prevents future claims. In-flight calls are not interrupted. A nonexistent local time on a spring transition is skipped; a repeated time on a fall transition runs at both distinct UTC instants. Timezone rules come from the host IANA database (install `tzdata` where necessary).
+
+Each run is authorized again. Write jobs become `pending_approval`; `execute_pending` consumes a single-use `sentry.approvals.ApprovalStore` decision. The trusted application must build the complete request from current operation details, including `arguments.job_id` and `arguments.scheduled_at` (UTC ISO format), and the executor must enforce that exact request at the write boundary. Approval alone is not authorization. Approval tokens are process-local and do not survive restart; obtain a new one when needed.
+
+Claims and execution intent are durable. A crash may leave `claimed`, `authorizing`, or `uncertain`; none is retried automatically. Investigate the operation and reconcile manually before creating any replacement work. Exceptions during execution remain `uncertain`, because side effects may have occurred. Runs and jobs are retained indefinitely; retention and a worker service are the embedding application's responsibility.
