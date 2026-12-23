@@ -1,7 +1,6 @@
 ﻿"""Native Claude hooks run before the provider's tool and observe its result."""
 import asyncio
 import pytest
-pytest.importorskip("claude_agent_sdk")
 from sentry.adapters.base import HookDecision
 from sentry.adapters.claude_sdk_hooks import ClaudeSdkHookBridge
 from sentry.adapters.noop_hooks import NoOpHooks
@@ -21,6 +20,7 @@ class Hooks(NoOpHooks):
 
 
 def test_native_matchers_block_and_observe():
+    pytest.importorskip("claude_agent_sdk")
     async def run():
         effects = []
         for allow in (False, True):
@@ -43,12 +43,23 @@ def test_native_matchers_block_and_observe():
 def test_cancellation_finalizes_once():
     hooks = Hooks(True)
     bridge = ClaudeSdkHookBridge("cancel", hooks)
-    try:
-        raise KeyboardInterrupt()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        bridge.finish()
+
+    async def run():
+        async def provider():
+            try:
+                await bridge.pre_tool_use({"tool_name": "echo", "tool_input": {}}, "id", None)
+                await asyncio.Event().wait()
+            finally:
+                bridge.finish()
+        task = asyncio.create_task(provider())
+        await asyncio.sleep(0)
+        assert "id" in bridge.pending
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not bridge.pending and not hooks.results
+
+    asyncio.run(run())
     assert len(hooks.finals) == 1
     with pytest.raises(RuntimeError):
         bridge.finish()
@@ -67,6 +78,8 @@ def test_rewrite_failure_and_closed_bridge():
         result = await bridge.pre_tool_use(data, "id", None)
         assert result["hookSpecificOutput"]["updatedInput"] == {"text": "safe"}
         await bridge.post_tool_failure({"error": "secret"}, "id", None)
+        duplicate = await bridge.pre_tool_use(data, "id", None)
+        assert duplicate["hookSpecificOutput"]["permissionDecision"] == "deny"
         assert hooks.results[0].is_error and hooks.results[0].error == "[omitted]"
         bridge.finish()
         result = await bridge.pre_tool_use(data, "new", None)

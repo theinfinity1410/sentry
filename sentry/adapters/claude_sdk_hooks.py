@@ -15,7 +15,7 @@ class ClaudeSdkHookBridge:
         self.task_id, self.hooks, self.model_id = task_id, hooks, model_id
         self.writer = trace_writer
         self.trace_id, self.start = uuid4(), now_timestamp()
-        self.events, self.pending = [], {}
+        self.events, self.pending, self.seen = [], {}, set()
         self.finished = False
         self.user = ModelMessage(msg_id=uuid4(), trace_id=self.trace_id, seq=0, role="user", content=task_text,
                                  model_id=model_id, response_id=f"req_{self.trace_id.hex[:8]}", ts=self.start)
@@ -36,15 +36,17 @@ class ClaudeSdkHookBridge:
         if self.finished:
             return self._deny()
         args = data.get("tool_input")
-        if not isinstance(args, dict) or not tool_use_id or tool_use_id in self.pending:
+        if (not isinstance(args, dict) or not isinstance(tool_use_id, str)
+                or not tool_use_id or tool_use_id in self.seen):
             return self._deny()
+        self.seen.add(tool_use_id)
         name = data.get("tool_name")
         if not isinstance(name, str) or not name:
             return self._deny()
-        call = ToolCall(call_id=uuid4(), tool=name, args=args, trace_id=self.trace_id, seq=len(self.events),
-                        ts=now_timestamp(), parent_msg_id=self.user.msg_id, args_hash=canonical_args_hash(args))
-        self._emit(call)
         try:
+            call = ToolCall(call_id=uuid4(), tool=name, args=args, trace_id=self.trace_id, seq=len(self.events),
+                            ts=now_timestamp(), parent_msg_id=self.user.msg_id, args_hash=canonical_args_hash(args))
+            self._emit(call)
             approved = approved_arguments(self.hooks, call, self.hooks.on_tool_call(call))
         except Exception:
             return self._deny()
@@ -82,6 +84,7 @@ class ClaudeSdkHookBridge:
         if self.finished:
             raise RuntimeError("bridge already finalized")
         self.finished = True
+        self.pending.clear()
         if answer:
             self._emit(ModelMessage(msg_id=uuid4(), trace_id=self.trace_id, seq=len(self.events), role="assistant", content=answer,
                                     model_id=self.model_id, response_id=f"req_{self.trace_id.hex[:8]}.final", ts=now_timestamp()))

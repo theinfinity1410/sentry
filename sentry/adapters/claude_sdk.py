@@ -26,7 +26,7 @@ from sentry.core.trace import TraceWriter
 # Constants
 # ---------------------------------------------------------------------------
 
-#: Default Claude model identifier (PRD-v1 Â§ 2.1 F3 â€” cheapest production model).
+#: Default Claude model identifier (PRD-v1 § 2.1 F3 — cheapest production model).
 DEFAULT_MODEL_ID = "claude-haiku-4-5-20251001"
 
 
@@ -219,7 +219,7 @@ class ClaudeSdkAdapter(AgentAdapter):
                 # Resolve the tool name + args from the SDK message.
                 tool_name = getattr(message, "name", None)
                 if tool_name is None or tool_name not in self.tools:
-                    # Unknown tool â€” skip (no registered handler). Equivalent
+                    # Unknown tool — skip (no registered handler). Equivalent
                     # to rawloop's no-tools path.
                     continue
 
@@ -283,7 +283,7 @@ class ClaudeSdkAdapter(AgentAdapter):
                 # Post-tool hook.
                 hooks.on_tool_result(call, result)
 
-                # Don't break â€” keep consuming messages so we can find the
+                # Don't break — keep consuming messages so we can find the
                 # terminal ``text`` message (matches how real Claude SDK
                 # streams tool_use then text in one turn).
                 continue
@@ -295,7 +295,7 @@ class ClaudeSdkAdapter(AgentAdapter):
                 # answer itself (echo + tool output). When no tool was
                 # called, the SDK text is the terminal response.
                 final_text = text_value
-                # First text message ends the SDK turn â€” stop iterating.
+                # First text message ends the SDK turn — stop iterating.
                 break
 
             # Unknown kind: skip (forward-compat).

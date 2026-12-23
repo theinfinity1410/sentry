@@ -14,6 +14,10 @@ from pathlib import Path
 from typing import Any
 
 from sentry.adapters.claude_sdk import ClaudeSdkAdapter
+import pytest
+
+pytest.importorskip("langgraph.graph")
+
 from sentry.adapters.langgraph import LangGraphAdapter
 from sentry.adapters.rawloop import RawLoopAdapter
 from sentry.core.events import ModelMessage, ToolCall, ToolResult, Verdict

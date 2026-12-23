@@ -6,6 +6,10 @@ from pathlib import Path
 from typing import Any
 
 from sentry.adapters.base import HookDecision
+import pytest
+
+pytest.importorskip("langgraph.graph")
+
 from sentry.adapters.langgraph import LangGraphAdapter
 from sentry.adapters.noop_hooks import NoOpHooks
 from sentry.core.events import (

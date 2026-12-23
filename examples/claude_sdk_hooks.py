@@ -11,7 +11,6 @@ async def main():
     try:
         options = ClaudeAgentOptions(hooks=bridge.matchers(), setting_sources=[])
         async for message in query(prompt="List files", options=options):
-            print(message)
             if getattr(message, "result", None):
                 answer = message.result
     finally:
