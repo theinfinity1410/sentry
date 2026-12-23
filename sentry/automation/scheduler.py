@@ -1,5 +1,6 @@
 """SQLite-backed, at-most-once daily scheduling."""
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 import sqlite3
@@ -141,6 +142,16 @@ class JobStore:
                                 (new, run.job_id, stamp(run.scheduled_at), old))
             return result.rowcount == 1
 
+    def begin_execution(self, run, old):
+        """Serialize the final status check with pause, cancel and competing claims."""
+        with self.connect() as db:
+            return db.execute(
+                """UPDATE runs SET status='uncertain'
+                   WHERE job_id=? AND scheduled_at=? AND status=?
+                   AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND status='active')""",
+                (run.job_id, stamp(run.scheduled_at), old, run.job_id),
+            ).rowcount == 1
+
 
 class Scheduler:
     def __init__(self, store, *, authorize, execute):
@@ -167,8 +178,11 @@ class Scheduler:
                 status = 'pending_approval'
             else:
                 status = 'uncertain'
-            self.store.transition(run, 'claimed', status)
-            if status == 'uncertain':
+            if status == 'uncertain' and not self.store.begin_execution(run, 'claimed'):
+                status = 'denied'
+            if status != 'uncertain':
+                self.store.transition(run, 'claimed', status)
+            else:
                 try:
                     self.execute(job, run)
                 except Exception:
@@ -186,6 +200,7 @@ class Scheduler:
         if not job.write or job.status != 'active':
             return False
         try:
+            request = deepcopy(request)
             if (request.actor != owner or request.profile != job.profile or
                     request.arguments.get('job_id') != job_id or
                     request.arguments.get('scheduled_at') != run.scheduled_at.isoformat() or
@@ -202,7 +217,9 @@ class Scheduler:
         if not valid:
             self.store.transition(run, 'authorizing', 'pending_approval')
             return False
-        self.store.transition(run, 'authorizing', 'uncertain')
+        if not self.store.begin_execution(run, 'authorizing'):
+            self.store.transition(run, 'authorizing', 'pending_approval')
+            return False
         try:
             self.execute(job, run, request)
         except Exception:

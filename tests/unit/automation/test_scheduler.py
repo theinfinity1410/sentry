@@ -69,3 +69,42 @@ def test_exception_never_retried(tmp_path):
     scheduler = Scheduler(store, authorize=lambda j: True, execute=fail)
     assert scheduler.poll(dt('2024-01-01T12:00:00'))[0].status == 'uncertain'
     assert Scheduler(JobStore(tmp_path / 'jobs.db'), authorize=lambda j: True, execute=fail).poll(dt('2024-01-01T12:00:00')) == []
+
+
+def test_cancellation_during_authorization_prevents_dispatch(tmp_path):
+    store = JobStore(tmp_path / 'jobs.db')
+    store.create('a', 'alice', 'p', 'UTC', '12:00', after=dt('2024-01-01T00:00:00'))
+
+    def authorize(job):
+        store.cancel(job.id, job.owner)
+        return True
+
+    worker = Scheduler(store, authorize=authorize, execute=lambda *_: pytest.fail('cancelled'))
+    assert worker.poll(dt('2024-01-01T12:00:00'))[0].status == 'denied'
+
+
+def test_uncertain_approved_write_is_never_replayed(tmp_path):
+    path = tmp_path / 'jobs.db'
+    store = JobStore(path)
+    store.create('w', 'alice', 'p', 'UTC', '12:00', after=dt('2024-01-01T00:00:00'), write=True)
+    calls = []
+
+    def write(job, run, request):
+        calls.append(request.target)
+        raise OSError('lost response')
+
+    worker = Scheduler(store, authorize=lambda _: True, execute=write)
+    now = dt('2024-01-01T12:00:00')
+    run, = worker.poll(now)
+    request = ApprovalRequest('alice', 'p', 'write',
+        {'job_id': 'w', 'scheduled_at': run.scheduled_at.isoformat()},
+        'target', 'rev', 'policy', 'diff', time.time() + 60)
+    approvals = ApprovalStore()
+    for _ in range(2):
+        worker = Scheduler(JobStore(path), authorize=lambda _: True, execute=write)
+        token = approvals.request(request, lambda _: True)
+        assert not worker.execute_pending('w', 'alice', now, request=request,
+                                          token=token, approvals=approvals)
+        assert worker.poll(now) == []
+    assert calls == ['target']
+    assert store.history('w', 'alice')[0].status == 'uncertain'
