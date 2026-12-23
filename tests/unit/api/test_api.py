@@ -51,6 +51,8 @@ def test_webhook_signature_freshness_replay_and_durability(tmp_path):
         return [(b'x-sentry-timestamp', timestamp), (b'x-sentry-event-id', event), (b'x-sentry-signature', sig)]
     assert request(app, 'POST', '/webhooks/source', body, headers(b'1', b'id'))[0] == 401
     assert request(app, 'POST', '/webhooks/source', body, headers(b'1000', b'id', secret=b'bad'))[0] == 401
+    assert request(app, 'POST', '/webhooks/source', body, headers(b'1000', b'id.extra'))[0] == 401
+    assert not app.rates['alice']
     status, first = request(app, 'POST', '/webhooks/source', body, headers(b'1000', b'id'))
     assert status == 202 and first['created']
     assert request(app, 'POST', '/webhooks/source', body, headers(b'1000', b'id'))[1]['created'] is False

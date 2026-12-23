@@ -5,13 +5,13 @@ import hmac
 import json
 import time
 from collections import defaultdict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
 class Webhook:
     owner: str
-    secret: bytes
+    secret: bytes = field(repr=False)
     workflow: str
     enabled: bool = False
 
@@ -24,6 +24,8 @@ class API:
         self.queue, self.tokens, self.workflows = queue, dict(tokens), dict(workflows)
         self.grants = {owner: frozenset(names) for owner, names in grants.items()}
         self.webhooks = dict(webhooks or {})
+        if len({hook.secret for hook in self.webhooks.values()}) != len(self.webhooks):
+            raise ValueError('each webhook source needs a distinct secret')
         self.enabled, self.max_body, self.rate_limit = enabled, max_body, rate_limit
         self.window, self.freshness, self.clock = window, freshness, clock
         self.rates = defaultdict(deque)
@@ -65,21 +67,30 @@ class API:
             if owner is None:
                 return 401, {'error': 'unauthorized'}
         now = self.clock()
+        if not hook and not self._admit(owner, now):
+            return 429, {'error': 'rate limited'}
+        return await self._dispatch(path, method, headers, receive, owner, hook_name, hook)
+
+    def _admit(self, owner, now):
         rate = self.rates[owner]
         while rate and rate[0] <= now - self.window:
             rate.popleft()
         if len(rate) >= self.rate_limit:
-            return 429, {'error': 'rate limited'}
+            return False
         rate.append(now)
-        body = b''
+        return True
+
+    async def _dispatch(self, path, method, headers, receive, owner, hook_name, hook):
+        body = bytearray()
         if method == 'POST':
             while True:
                 message = await receive()
                 if message['type'] != 'http.request':
                     return 400, {'error': 'invalid request'}
-                body += message.get('body', b'')
-                if len(body) > self.max_body:
+                chunk = message.get('body', b'')
+                if len(body) + len(chunk) > self.max_body:
                     return 413, {'error': 'body too large'}
+                body.extend(chunk)
                 if not message.get('more_body', False):
                     break
         if hook:
@@ -87,7 +98,8 @@ class API:
                 timestamp = headers[b'x-sentry-timestamp'].decode('ascii')
                 event = headers[b'x-sentry-event-id'].decode('ascii')
                 signature = headers[b'x-sentry-signature'].decode('ascii')
-                if not timestamp.isdecimal() or abs(now - int(timestamp)) > self.freshness or not event or len(event) > 200:
+                now = self.clock()
+                if not timestamp.isdecimal() or abs(now - int(timestamp)) > self.freshness or not event or len(event) > 200 or '.' in event:
                     raise ValueError
                 signed = timestamp.encode() + b'.' + event.encode() + b'.' + body
                 expected = hmac.new(hook.secret, signed, hashlib.sha256).hexdigest()
@@ -95,6 +107,8 @@ class API:
                     raise ValueError
             except (KeyError, UnicodeError, ValueError, OverflowError):
                 return 401, {'error': 'invalid webhook'}
+            if not self._admit(owner, now):
+                return 429, {'error': 'rate limited'}
             # The body is authenticated but never interpreted as authority or persisted.
             digest = hashlib.sha256(body).hexdigest()
             try:
@@ -139,6 +153,8 @@ class API:
 
     async def run_one(self):
         """Claim once; never retry interrupted or uncertain work automatically."""
+        if not self.enabled:
+            return False
         job = self.queue.claim()
         if not job:
             return False
