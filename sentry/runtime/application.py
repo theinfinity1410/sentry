@@ -25,6 +25,38 @@ class Runtime:
         self._repositories = repositories
         self._journal = journal
 
+    async def run_team(self, profile: str, owner_id: str, tasks, *, session_id: str,
+                       concurrency: int = 1, mode: str = "collect", deadline=None,
+                       max_depth: int = 8):
+        """Run trusted delegation tasks under one profile and root trace.
+
+        Callers supply owner identity and task definitions from trusted application
+        context. Task text and tool results are never used to establish authority.
+        """
+        from sentry.runtime.teams import Authority, Team
+
+        grants = self._config.profiles[profile]
+        trace_id = uuid4()
+        context = RunContext(trace_id, trace_id, profile, session_id, str(uuid4()), self._revision)
+        tools = self._repositories.tools(self._config, grants)
+        team = Team(context, owner_id, Authority.from_profile(grants), tools, self._journal,
+                    deadline=deadline, max_depth=max_depth)
+        started = False
+        status = "failed"
+        try:
+            self._journal.start_run(context)
+            started = True
+            results = await team.run(tuple(tasks), concurrency=concurrency, mode=mode)
+            status = "completed" if all(result.status == "completed" for result in results.values()) else "failed"
+            return results
+        except asyncio.CancelledError:
+            status = "cancelled"
+            raise
+        finally:
+            team.close()
+            if started:
+                self._journal.finish_run(trace_id, status)
+
     async def run(self, agent: str, profile: str, task: str, *, session_id: str) -> Any:
         """Start an independent root. Task text is only passed to the agent."""
         grants = self._config.profiles[profile]

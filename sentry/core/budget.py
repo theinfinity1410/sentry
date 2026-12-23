@@ -217,8 +217,9 @@ class RuntimeBudget:
     _lock = threading.RLock()
     _roots: dict[Any, dict[str, Any]] = {}
 
-    def __init__(self, root_id: Any, trace_id: Any) -> None:
+    def __init__(self, root_id: Any, trace_id: Any, ancestors=()) -> None:
         self.root_id, self.trace_id = root_id, trace_id
+        self.ancestors = tuple(ancestors)
         self.closed = False
         with self._lock:
             root = self._roots.setdefault(root_id, {"refs": 0, "calls": 0, "cost": 0.0, "traces": {}, "denials": 0})
@@ -233,14 +234,23 @@ class RuntimeBudget:
                 raise RuntimeError("budget is closed")
             root = self._roots[self.root_id]
             trace = root["traces"][self.trace_id]
+            accounts = [(root["traces"][tid], calls, limits, ceiling) for tid, calls, limits, ceiling in self.ancestors]
             reason = None
-            if trace["calls"] >= max_calls or root["calls"] >= max_calls:
+            if any(a["calls"] >= calls for a, calls, limits, ceiling in accounts):
+                reason = "call_limit"
+            elif any(limits.get(tool) is not None and a["tools"][tool] >= limits[tool] for a, calls, limits, ceiling in accounts):
+                reason = "tool_limit"
+            elif any(ceiling is not None and (cost is None or cost < 0 or not math.isfinite(cost)) for a, calls, limits, ceiling in accounts):
+                reason = "unknown_cost"
+            elif any(ceiling is not None and a["cost"] + cost > ceiling for a, calls, limits, ceiling in accounts):
+                reason = "cost_limit"
+            elif trace["calls"] >= max_calls or (not accounts and root["calls"] >= max_calls):
                 reason = "call_limit"
             elif tool_limit is not None and trace["tools"][tool] >= tool_limit:
                 reason = "tool_limit"
             elif max_cost is not None and (cost is None or cost < 0 or not math.isfinite(cost)):
                 reason = "unknown_cost"
-            elif max_cost is not None and (trace["cost"] + cost > max_cost or root["cost"] + cost > max_cost):
+            elif max_cost is not None and (trace["cost"] + cost > max_cost or (not accounts and root["cost"] + cost > max_cost)):
                 reason = "cost_limit"
             if reason:
                 root["denials"] += 1
@@ -249,6 +259,11 @@ class RuntimeBudget:
             root["calls"] += 1
             trace["calls"] += 1
             trace["tools"][tool] += 1
+            for account, _, _, _ in accounts:
+                account["calls"] += 1
+                account["tools"][tool] += 1
+                if cost is not None and cost >= 0 and math.isfinite(cost):
+                    account["cost"] += cost
             if cost is not None and cost >= 0 and math.isfinite(cost):
                 root["cost"] += cost
                 trace["cost"] += cost
@@ -260,6 +275,12 @@ class RuntimeBudget:
             root = self._roots[self.root_id]
             trace = root["traces"][self.trace_id]
             trace["tools"][tool] -= 1
+            for tid, _, _, _ in self.ancestors:
+                account = root["traces"][tid]
+                account["tools"][tool] -= 1
+                account["calls"] -= 1
+                if cost is not None and cost >= 0 and math.isfinite(cost):
+                    account["cost"] = max(0.0, account["cost"] - cost)
             for account in (root, trace):
                 account["calls"] -= 1
                 if cost is not None and cost >= 0 and math.isfinite(cost):

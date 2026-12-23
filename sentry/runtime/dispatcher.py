@@ -17,17 +17,18 @@ from sentry.runtime.contracts import Result
 
 
 class Dispatcher:
-    def __init__(self, context, profile, tools, journal, *, timeout=10.0):
+    def __init__(self, context, profile, tools, journal, *, timeout=10.0, ancestors=(), ancestor_profiles=()):
         self.context, self.profile, self.journal, self.timeout = context, profile, journal, timeout
         self._tools = {}
         self._grants = copy.deepcopy(profile)
+        self._ancestor_profiles = copy.deepcopy(tuple(ancestor_profiles))
         for tool in tools:
             if not re.fullmatch(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+", tool.id) or tool.id in self._tools:
                 raise ValueError("invalid or duplicate tool ID")
             schema = copy.deepcopy(dict(tool.schema))
             jsonschema.validators.validator_for(schema).check_schema(schema)
             self._tools[tool.id] = (tool, schema)
-        self._budget = RuntimeBudget(context.root_id, context.trace_id)
+        self._budget = RuntimeBudget(context.root_id, context.trace_id, ancestors)
         self._closed = False
 
     def close(self):
@@ -47,7 +48,7 @@ class Dispatcher:
         tool = None
         if known:
             tool, schema = self._tools[tool_id]
-            if tool_id not in self._grants.allow:
+            if tool_id not in self._grants.allow or any(tool_id not in p.allow for p in self._ancestor_profiles):
                 reason = "not_allowed"
             elif tool.effect != "read":
                 reason = "write_forbidden"
@@ -57,7 +58,7 @@ class Dispatcher:
                     if not isinstance(args, dict):
                         raise ValueError()
                     jsonschema.validate(args, schema)
-                    if not self._scope(tool_id, args):
+                    if not all(self._scope(tool_id, args, p) for p in (self._grants, *self._ancestor_profiles)):
                         reason = "scope_denied"
                     elif tool.authorize is not None and tool.authorize(copy.deepcopy(args)) is not True:
                         reason = "authorization_denied"
@@ -109,11 +110,11 @@ class Dispatcher:
             return Result(call_id, "error", "storage_failure")
         return Result(call_id, status, reason, content, retryable=status == "timeout")
 
-    def _scope(self, tool_id, args):
+    def _scope(self, tool_id, args, grants=None):
         parts = tool_id.split(".")
         if len(parts) < 3 or parts[0] != "repo":
             return True
-        paths = getattr(self._grants, "read_paths", {}).get(parts[1])
+        paths = getattr(grants or self._grants, "read_paths", {}).get(parts[1])
         path = args.get("path", ".")
         if not isinstance(path, str) or "\\" in path or path.startswith("/") or re.match(r"^[A-Za-z]:", path):
             return False
